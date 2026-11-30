@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect your GUC mailbox</title>
+<style>
+  :root { color-scheme: light; background: #f5f4ee; color: #202622; font: 16px/1.55 "Instrument Sans", system-ui, sans-serif; }
+  body { margin: 0; padding: clamp(1.25rem, 6vw, 4rem); }
+  main { max-width: 30rem; margin: 4vh auto; }
+  header { border-bottom: 1px solid #b9bdb4; padding-bottom: 1rem; font-weight: 650; color: #274a39; }
+  h1 { font-size: clamp(1.5rem, 5vw, 2rem); line-height: 1.15; margin: 1.65rem 0 .65rem; letter-spacing: -.035em; }
+  p { margin: 0 0 1.25rem; }
+  form { display: grid; gap: .4rem; }
+  input { box-sizing: border-box; width: 100%; min-height: 2.75rem; border: 1px solid #778177; border-radius: .3rem; padding: .5rem .7rem; background: #fff; color: inherit; font: inherit; margin-bottom: .7rem; }
+  button { justify-self: start; min-height: 2.75rem; margin-top: .4rem; border: 0; border-radius: .3rem; background: #274a39; color: #fff; font: inherit; font-weight: 650; padding: .45rem 1rem; cursor: pointer; }
+  :focus-visible { outline: 3px solid #486e59; outline-offset: 3px; }
+  aside { border-top: 1px solid #b9bdb4; margin-top: 1.8rem; padding-top: 1rem; font-size: .875rem; color: #404b42; }
+  [role="alert"] { color: #9a291c; }
+</style>
+</head>
+<body>
+<main>
+<header>GUC Mail Connector</header>
+<h1>Connect your GUC mailbox</h1>
+<p>Use your GUC webmail login to let the app you came from search and read email and save drafts.</p>
+{{ERROR}}
+<form method="post" action="/connect?flow={{FLOW}}" autocomplete="off">
+<label for="username">GUC webmail username</label>
+<input id="username" name="username" maxlength="120" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<label for="password">GUC webmail password</label>
+<input id="password" name="password" type="password" maxlength="512" autocomplete="current-password" required>
+<button type="submit">Connect mailbox</button>
+</form>
+<aside>This is an independent connector. It verifies your login with GUC and stores your login encrypted. Access lasts up to 30 days. Expired records are purged daily; hosting backups may retain them longer.</aside>
+</main>
+</body>
+</html>

@@ -1,0 +1,6 @@
+.env*
+.venv/
+__pycache__/
+.git/
+docs/
+smoke_*.py
