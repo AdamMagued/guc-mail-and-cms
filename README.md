@@ -16,7 +16,7 @@ Mail cannot send email. CMS cannot submit assignments or change university recor
 
 ## Client support
 
-ChatGPT and Gemini private connections have been verified for both services. Claude Mail is connected; Claude Free permits one custom connector. Coding-agent setup prompts are provided, but end-to-end client testing remains pending for some clients. Public marketplace listings have not been published. Client plan, account, device and region restrictions apply.
+ChatGPT and Gemini private connections have been verified for both services. Claude Mail is connected; Claude Free permits one custom connector. Coding-agent setup prompts are provided, but end-to-end client testing remains pending for some clients. Public marketplace listings have not been published. Client plan, account, device and region restrictions apply. Gemini setup currently uses the separately verified direct endpoints (`https://guc-mail-connector.vercel.app/mcp` and `https://guc-cms-connector.vercel.app/mcp`); the website copies the appropriate URL automatically. Other clients use the short URLs above.
 
 ## Privacy and security
 
