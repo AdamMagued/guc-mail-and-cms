@@ -41,6 +41,10 @@ def exchange(_url, *, data, **_kwargs):
     assert operation.find('m:ItemShape/t:AdditionalProperties/t:FieldURI', NS).get('FieldURI') == 'item:DateTimeReceived'
     offset = operation.find('m:IndexedPageItemView', NS).get('Offset')
     inbox = operation.find('m:ParentFolderIds/t:DistinguishedFolderId', NS)
+    if inbox is not None and inbox.get('Id') == 'sentitems':
+        assert operation.find('m:SortOrder/t:FieldOrder/t:FieldURI', NS).get('FieldURI') == 'item:DateTimeSent'
+        assert operation.find('m:QueryString', NS) is None
+        return response('<m:RootFolder IncludesLastItemInRange="true"><t:Items><t:Message><t:ItemId Id="outgoing"/><t:DateTimeSent>2026-11-30T21:00:00Z</t:DateTimeSent></t:Message></t:Items></m:RootFolder>')
     if inbox is not None:
         assert inbox.get('Id') == 'inbox' and operation.find('m:QueryString', NS) is None
         if offset == '0':
@@ -74,11 +78,17 @@ async def main():
             _, mail = await mcp.call_tool('fetch', {'id': latest['results'][0]['id']})
             assert mail['text'] == 'The library closes at 7 PM.'
             assert post.call_count == 4
+            retry_shape = fromstring(post.call_args.kwargs['data']).find('.//m:ItemShape', NS)
+            assert retry_shape.find('t:BaseShape', NS).text == 'IdOnly'
+            assert any(field.get('FieldURI') == 'item:Body' for field in retry_shape.findall('t:AdditionalProperties/t:FieldURI', NS))
             assert latest['results'][0]['received'] == '2026-12-01T08:00:00Z'
             post.side_effect = exchange
             _, course = await mcp.call_tool('search', {'query': COURSE_QUERY})
             assert [result['id'] for result in course['results']] == ['quiz']
             assert course['coverage']['folders_unavailable'] == ['Archive']
+            _, sent = await mcp.call_tool('search', {'scope': 'sent', 'limit': 3})
+            assert sent['next_offset'] is None and sent['coverage']['scope'] == 'Sent Items'
+            assert sent['results'][0]['sent'] == '2026-11-30T21:00:00Z'
             for days in (7, 14):
                 _, page = await mcp.call_tool('search', {'days_back': days, 'limit': 1})
                 assert page['results'] == [] and page['next_offset'] == 1
