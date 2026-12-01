@@ -314,7 +314,12 @@ def course_updates(course_id, offset, topic):
     auth = credentials()
     with session(auth) as client:
         course = select_course(courses_for(client, 'all' if ':' in course_id else 'current'), course_id)
-    topic_pattern = re.compile(r'\b(?:' + '|'.join(map(re.escape, UPDATE_TERMS[topic])) + r')\b', re.I)
+    return course_update_evidence(auth, course, offset, topic)
+
+
+def course_update_evidence(auth, course, offset, topic):
+    terms = UPDATE_TERMS[topic] + (UPDATE_TERMS['quiz'] if topic == 'exam' else ())
+    topic_pattern = re.compile(r'\b(?:' + '|'.join(map(re.escape, terms)) + r')\b', re.I)
     update = re.compile(r'\b(?:cancel\w*|postpon\w*|reschedul\w*|moved|make[- ]?up|extend\w*|extension)\b', re.I)
     evidence = []
     try:

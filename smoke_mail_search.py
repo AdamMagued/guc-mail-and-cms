@@ -8,12 +8,12 @@ from guc_mail import NS, mailbox_auth, mcp
 COURSE_QUERY = '"CSEN702" quiz'
 
 
-def response(contents):
+def response(contents, response_class="Success"):
     reply = MagicMock(status_code=200)
     reply.__enter__.return_value = reply
     reply.iter_content.return_value = [f'''
         <s:Envelope xmlns:s="{NS['s']}" xmlns:m="{NS['m']}" xmlns:t="{NS['t']}">
-        <s:Body><m:ResponseMessages><m:Result ResponseClass="Success">
+        <s:Body><m:ResponseMessages><m:Result ResponseClass="{response_class}">
         {contents}
         </m:Result></m:ResponseMessages></s:Body></s:Envelope>
     '''.encode()]
@@ -38,6 +38,7 @@ def exchange(_url, *, data, **_kwargs):
         return response(f'<m:Items>{message("latest", "Library hours", "The library closes at 7 PM.")}</m:Items>')
 
     assert operation.tag == f'{{{NS["m"]}}}FindItem'
+    assert operation.find('m:ItemShape/t:AdditionalProperties/t:FieldURI', NS).get('FieldURI') == 'item:DateTimeReceived'
     offset = operation.find('m:IndexedPageItemView', NS).get('Offset')
     inbox = operation.find('m:ParentFolderIds/t:DistinguishedFolderId', NS)
     if inbox is not None:
@@ -68,8 +69,13 @@ async def main():
             assert [result['id'] for result in latest['results']] == ['latest']
             assert latest['coverage'] == {'scope': 'Inbox', 'folders_unavailable': []}
             assert post.call_count == 2
+            failed_read = response('<m:ResponseCode>ErrorNonExistentMailbox</m:ResponseCode>', 'Error')
+            post.side_effect = [failed_read, response(f'<m:Items>{message("latest", "Library hours", "The library closes at 7 PM.")}</m:Items>')]
             _, mail = await mcp.call_tool('fetch', {'id': latest['results'][0]['id']})
             assert mail['text'] == 'The library closes at 7 PM.'
+            assert post.call_count == 4
+            assert latest['results'][0]['received'] == '2026-12-01T08:00:00Z'
+            post.side_effect = exchange
             _, course = await mcp.call_tool('search', {'query': COURSE_QUERY})
             assert [result['id'] for result in course['results']] == ['quiz']
             assert course['coverage']['folders_unavailable'] == ['Archive']

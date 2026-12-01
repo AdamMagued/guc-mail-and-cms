@@ -121,19 +121,26 @@ def request(auth, operation, build, **attrs):
                 time.sleep(0.35)
                 continue
             raise ExchangeUnavailable("The connector couldn't reach GUC Exchange. Try again in a moment.") from None
-        break
-    try:
-        document = fromstring(response)
-    except (ParseError, DefusedXmlException):
-        raise ExchangeUnavailable("GUC Exchange returned an unreadable response. Try again in a moment.") from None
-    messages = document.findall(".//m:ResponseMessages/*", NS)
-    if not messages:
-        raise ValueError("GUC Exchange returned an unexpected response.")
-    for message in messages:
-        if message.get("ResponseClass") != "Success":
+        try:
+            document = fromstring(response)
+        except (ParseError, DefusedXmlException):
+            raise ExchangeUnavailable("GUC Exchange returned an unreadable response. Try again in a moment.") from None
+        messages = document.findall(".//m:ResponseMessages/*", NS)
+        if not messages:
+            raise ValueError("GUC Exchange returned an unexpected response.")
+        for message in messages:
+            if message.get("ResponseClass") == "Success":
+                continue
             code = get(message, "m:ResponseCode")
+            if operation == "GetItem" and code == "ErrorNonExistentMailbox":
+                logging.getLogger(__name__).warning("GetItem mailbox lookup failed on attempt %d/%d", attempt + 1, attempts)
+                if attempt + 1 < attempts:
+                    time.sleep(0.35)
+                    break
+                raise ExchangeUnavailable("GUC Mail could not open this message. Its contents are unverified.")
             raise ValueError(f"GUC Exchange could not complete {operation} ({code or 'unknown error'}).")
-    return messages[0]
+        else:
+            return messages[0]
 
 
 def folders(auth):
@@ -190,7 +197,9 @@ def find(auth, folder, query, limit):
     offset = 0
 
     def build(node):
-        add(add(node, "m:ItemShape"), "t:BaseShape", "Default")
+        shape = add(node, "m:ItemShape")
+        add(shape, "t:BaseShape", "Default")
+        add(add(shape, "t:AdditionalProperties"), "t:FieldURI", FieldURI="item:DateTimeReceived")
         add(node, "m:IndexedPageItemView", MaxEntriesReturned=str(limit), Offset=str(offset), BasePoint="Beginning")
         order = add(add(node, "m:SortOrder"), "t:FieldOrder", Order="Descending")
         add(order, "t:FieldURI", FieldURI="item:DateTimeReceived")

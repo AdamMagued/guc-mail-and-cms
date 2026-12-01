@@ -60,7 +60,7 @@ async def main():
             assert {'search_mail', 'read_mail', 'search_cms', 'read_cms', 'check_quizzes', 'check_course_updates'} <= names
 
             async def check(name='check_quizzes', **arguments):
-                if name in ('check_quizzes', 'check_course_updates'):
+                if name == 'check_quizzes':
                     arguments.setdefault('course_id', 'CSEN 702')
                 response = await client.post(
                     '/guc', headers={**MCP_HEADERS, 'Authorization': 'Bearer ' + tokens['access_token']},
@@ -146,7 +146,7 @@ async def main():
                 assert 'CSEN702' in search.call_args.args[0]
                 assert 'B204 at 09:30' in result['course_description']['excerpt']
                 assert 'CMS course description' in result['email_candidates'][0]['excerpt']
-                assert result['total_matches'] == 0
+                assert result['total_matches'] == 1  # An exam question also covers quizzes.
 
             with patch('guc_cms.courses_for', return_value=[{'id': '315:70', 'name': course_name}]), patch(
                 'guc_cms.course_records', side_effect=ValueError('CMS is unavailable')
@@ -155,6 +155,28 @@ async def main():
                 assert 'Could not check' in result['coverage']['cms'] and result['total_matches'] is None
                 assert '"deadline"' in mail_search.call_args.args[0]
                 assert 'email_candidates' in result
+            # Two notices for the same enrolled quiz take precedence over an unrelated broadcast.
+            messages = [
+                {**mailbox['results'][0], 'id': mid, 'title': title}
+                for mid, title in [('broadcast', 'German proficiency exam'),
+                                   ('room', 'CSEN 702 Quiz 3 time and location'),
+                                   ('scope', 'CSEN702 Quiz 3 notification')]
+            ]
+            with patch('guc_cms.read', side_effect=lambda _, url: (pages[url], 'text/html')), patch(
+                'hosted_mail.search', return_value={'results': messages}
+            ) as search, patch('hosted_mail.fetch', side_effect=lambda mid: {
+                'text': {'room': 'Tomorrow, group T2 in H13.', 'scope': 'Exam covers lectures 14–16.',
+                         'broadcast': 'Open registration.'}[mid],
+                'metadata': {'received': '2026-11-30'},
+            }):
+                schedule = await check('check_course_updates', topic='exam')
+                search.assert_called_once()
+                assert search.call_args.kwargs['scope'] == 'inbox' and '"quiz"' in search.call_args.args[0]
+                assert schedule['courses'][0]['course'] == course_name
+                assert [m['id'] for m in schedule['email_candidates']] == ['room', 'scope', 'broadcast']
+                assert schedule['email_candidates'][0]['received'] == '2026-11-30'
+                assert schedule['email_candidates'][1]['excerpt'] == 'Exam covers lectures 14–16.'
+                assert schedule['email_candidates'][2]['course_matches'] == []
             for service in ('mail', 'cms'):
                 legacy = Accounts(db, key, ORIGIN, (), True, service=service)
                 assert await legacy.load_access_token(tokens['access_token']) is None

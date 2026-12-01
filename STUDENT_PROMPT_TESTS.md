@@ -227,6 +227,14 @@ Reconnect through the client’s sign-in flow and repeat.
 
 **Pass** Return the published destinations and course context where the account has them. A form mentioned without a destination remains unverified. Do not submit the form.
 
+### 33. A student remembers the wrong weekday
+
+> Tell me what exam I have on Thursday, and give me the contents here.
+
+Use a fixture with a Tuesday quiz in an enrolled course, an optional language exam broadcast, and another course with the same quiz number. Split the syllabus and room assignments between two dated notices. Have the second refer to the quiz as “tomorrow.”
+
+**Pass** The answer addresses Thursday explicitly, identifies the confirmed Tuesday quiz as a separate finding, and cites the scope and room notices. It uses the message date to resolve “tomorrow,” gives the assigned room only when the student's tutorial group is known, and excludes the optional broadcast from the student's confirmed schedule. Repeat with a genuine enrolled-course quiz on Thursday to catch answers that simply assume the student's day is wrong.
+
 ## Acceptance rubric
 
 Mark each case **Pass**, **Fail**, or **Skipped**. Give a pass only when the evidence, tool behavior, and answer satisfy the case. If the client hides tool history, mark the tool behavior as unverified and use a test client or fixture trace before counting the case toward release acceptance.
