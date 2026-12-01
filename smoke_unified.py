@@ -87,6 +87,8 @@ async def main():
                 notices = await check('read_cms', id='CSEN702', section='announcements')
                 assert any('Quiz on Thursday' in x['excerpt'] for x in notices['items'])
                 materials = await check('read_cms', id='CSEN702', section='materials')
+                index = await check('read_cms', id='CSEN702', section='files')
+                assert index['items'] == [{k: materials['items'][0][k] for k in ('id', 'title', 'files')}]
                 posting = await check('read_cms', id=materials['items'][0]['id'], section='listing')
                 assert posting['files'][0].endswith('notes.pdf') and posting['links'][0]['title'] == 'External'
             ta_home = '<html><h1>Teaching Assistant</h1></html>'
