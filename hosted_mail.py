@@ -477,7 +477,9 @@ def make_app(accounts, verifier=None):
             return Response(status_code=400, headers=BROWSER_HEADERS)
         user = fields.get("username", [""])[0].strip()
         password = fields.get("password", [""])[0]
-        if not re.fullmatch(r"[A-Za-z0-9._@-]{1,120}", user) or not 1 <= len(password) <= 512:
+        if "@" in user:
+            return form(flow, "Enter your GUC username without the @ and everything after it.", 400, headers)
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", user) or not 1 <= len(password) <= 512:
             return form(flow, "Enter your GUC username and password.", 400, headers)
         if flow in active_signins:
             return form(flow, "This sign-in is already in progress. Wait for the first attempt.", 409, headers)
