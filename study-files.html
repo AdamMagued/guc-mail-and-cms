@@ -18,11 +18,11 @@ function request(method,params){
 }
 function element(tag,label){const el=document.createElement(tag);if(label)el.textContent=label;return el}
 function control(label,action){const button=element('button',label);button.onclick=action;return button}
-async function show(file,page){
+async function show(file,page,supplied){
   const current=++version;preview.replaceChildren();status.textContent='Opening page '+page+'…';
   const pdf=new URL(file.original_cms_url).pathname.toLowerCase().endsWith('.pdf');
   try{
-    const reply=await request('tools/call',{name:pdf?'read_pages':file.reader,arguments:{id:file.id,file_index:file.file_index,page_start:page,page_count:1}});
+    const reply=supplied || await request('tools/call',{name:pdf?'read_pages':file.reader,arguments:{id:file.id,file_index:file.file_index,page_start:page,page_count:1}});
     if(current!==version)return;
     if(reply.isError)throw Error();
     const blocks=reply.content||[], info=reply.structuredContent||JSON.parse(blocks.find(x=>x.type==='text').text);
@@ -50,7 +50,11 @@ function render(result){
     link.onclick=async e=>{e.preventDefault();try{const reply=await request('ui/open-link',{url:url.href});if(reply?.isError)throw Error()}catch{status.textContent='Use the download link in the chat to open the original.'}};
     row.append(title,link);list.append(row);
   }
-  if(firstReadable) show(firstReadable,1);
+  const cover=data.preview;
+  const file=cover && (data.files||[data]).find(f=>f.id===cover.id && f.file_index===cover.file_index);
+  if(file && result.content?.some(block=>block.type==='image' && block.mimeType==='image/jpeg')){
+    show(file,1,{structuredContent:cover,content:result.content});
+  }else if(firstReadable) show(firstReadable,1);
 }
 window.addEventListener('message',e=>{
   if(e.source!==parent||(origin!=='*'&&e.origin!==origin)||e.data?.jsonrpc!=='2.0')return;

@@ -568,14 +568,18 @@ def make_app(accounts, verifier=None):
         for item in additional_files:
             files.append(issue_download(item.id, item.file_index))
         data = {**first, 'files': files}
-        content = [TextContent(type='text', text=json.dumps(data))]
+        content = []
         pdf = next((file for file in files if urlsplit(file['original_cms_url']).path.lower().endswith('.pdf')), None)
         if pdf:
             try:
                 page = guc_cms.read_pages(pdf['id'], pdf['file_index'], 1, 1)
+                info = json.loads(next(block.text for block in page if isinstance(block, TextContent)))
+                data['preview'] = {'id': pdf['id'], 'file_index': pdf['file_index'],
+                                   'total_pages': info['total_pages'], 'next_page': info['next_page']}
                 content.extend(block for block in page if isinstance(block, ImageContent))
             except Exception as exc:
                 logging.getLogger(__name__).warning('Study preview unavailable: %s', type(exc).__name__)
+        content.insert(0, TextContent(type='text', text=json.dumps(data)))
         return CallToolResult(content=content, structuredContent=data)
 
     def issue_download(id: str, file_index: int) -> dict[str, Any]:
