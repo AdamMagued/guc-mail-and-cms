@@ -37,7 +37,7 @@ async def main():
             ) as (read, write, _), ClientSession(read, write) as session:
                 await session.initialize()
                 tools = {tool.name for tool in (await session.list_tools()).tools}
-                assert tools == ({'list_courses', 'search', 'fetch'} if scope == 'cms' else {'search', 'fetch', 'create_draft'})
+                assert tools == ({'list_courses', 'search', 'fetch', 'read_pages', 'download_file'} if scope == 'cms' else {'search', 'fetch', 'create_draft'})
                 arguments = {'query': '', 'limit': 1}
                 if scope == 'cms':
                     courses = await session.call_tool('list_courses', {})
@@ -52,6 +52,23 @@ async def main():
                 assert not fetched.isError and fetched.structuredContent['id'] == selected['id']
                 if scope == 'cms' and selected.get('files'):
                     assert fetched.structuredContent['document_text_available']
+                if scope == 'cms':
+                    visual = await session.call_tool('read_pages', {'id': selected['id'], 'page_start': 1})
+                    assert not visual.isError and any(c.type == 'image' for c in visual.content), 'Live PDF visuals failed'
+                    link = await session.call_tool('download_file', {'id': selected['id']})
+                    assert not link.isError
+                    download = await client.get(link.structuredContent['download_url'])
+                    assert download.status_code == 200 and download.content.startswith(b'%PDF'), 'Live original PDF download failed'
+                    print('PASS: production PDF page images and original PDF downloads.')
+                    for course in courses.structuredContent['courses']:
+                        batch = await session.call_tool('search', {'query': '', 'course_id': course['id'], 'limit': 50})
+                        slides = next((r for r in batch.structuredContent['results'] if any(f.endswith('.pptx') for f in r.get('files', []))), None)
+                        if slides:
+                            index = next(i for i,f in enumerate(slides['files']) if f.endswith('.pptx'))
+                            deck = await session.call_tool('fetch', {'id': slides['id'], 'file_index': index})
+                            assert not deck.isError and deck.structuredContent['document_text'], 'Live PPTX reading failed'
+                            print('PASS: production PowerPoint slide text from a real GUC course.')
+                            break
                 assert (await session.call_tool('search', {'query': '', 'limit': 0})).isError
                 print(f'PASS: deployed {scope} OAuth, real GUC login, SDK discovery, search/read, validation, and Neon storage.')
         finally:

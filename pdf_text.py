@@ -41,6 +41,12 @@ def main():
             image = bitmap.to_pil().convert('RGB')
             output = io.BytesIO()
             image.save(output, format='JPEG', quality=85)
+            if output.tell() > 750000:
+                image.thumbnail((1024, 1024))
+                output = io.BytesIO()
+                image.save(output, format='JPEG', quality=65)
+            if output.tell() > 750000:
+                raise ValueError('Rendered page exceeds response limit')
             images.append({'page': i + 1, 'data': base64.b64encode(output.getvalue()).decode()})
             image.close()
             bitmap.close()

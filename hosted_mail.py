@@ -523,7 +523,7 @@ def make_app(accounts, verifier=None):
         ticket = secrets.token_urlsafe(32)
         with accounts.transaction() as db:
             accounts.put(db, 'download', ticket, json.dumps({'id': id, 'file_index': file_index, 'grant': token.subject}), int(time.time()) + 300, token.subject)
-        return {'title': result['title'], 'download_url': accounts.issuer + '/download?token=' + ticket,
+        return {'title': result['title'], 'download_url': (accounts.resource_alias + '/download' if accounts.resource_alias else accounts.issuer + '/download') + '?token=' + ticket,
                 'expires_in_seconds': 300, 'original_cms_url': url, 'max_bytes': 4 * 1024 * 1024}
 
     @mcp.custom_route('/download', methods=['GET'])
