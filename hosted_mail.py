@@ -26,6 +26,7 @@ from mcp.server.auth.provider import (
     RefreshToken, RegistrationError, TokenError, construct_redirect_uri,
 )
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
+from mcp.types import CallToolResult, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -560,13 +561,22 @@ def make_app(accounts, verifier=None):
         return reply
 
     def download_file(id: str, file_index: int = 0,
-                      additional_files: Annotated[list[StudyFile], Field(max_length=9)] = []) -> dict[str, Any]:
+                      additional_files: Annotated[list[StudyFile], Field(max_length=9)] = []) -> CallToolResult:
         """Show study files in the conversation when the student asks for the files or wants to open the study panel. Include other relevant files in additional_files in the same call. For clients without a panel, share the returned links. Each private link expires in 30 minutes. Larger downloads open CMS and may require sign-in."""
         first = issue_download(id, file_index)
         files = [first]
         for item in additional_files:
             files.append(issue_download(item.id, item.file_index))
-        return {**first, 'files': files}
+        data = {**first, 'files': files}
+        content = [TextContent(type='text', text=json.dumps(data))]
+        pdf = next((file for file in files if urlsplit(file['original_cms_url']).path.lower().endswith('.pdf')), None)
+        if pdf:
+            try:
+                page = guc_cms.read_pages(pdf['id'], pdf['file_index'], 1, 1)
+                content.extend(block for block in page if isinstance(block, ImageContent))
+            except Exception as exc:
+                logging.getLogger(__name__).warning('Study preview unavailable: %s', type(exc).__name__)
+        return CallToolResult(content=content, structuredContent=data)
 
     def issue_download(id: str, file_index: int) -> dict[str, Any]:
         if not cms:
