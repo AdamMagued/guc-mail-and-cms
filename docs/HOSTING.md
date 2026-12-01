@@ -27,7 +27,7 @@ Each service’s canonical protected resource remains its issuer’s `/mcp` endp
 
 For example, a portfolio can rewrite `/mail` to the Mail deployment’s `/mail` route and `/cms` to the CMS deployment’s `/cms` route. Set GUC_RESOURCE_ALIAS to the actual public portfolio URL for each deployment. Preserve Authorization, request methods, bodies, upstream WWW-Authenticate and Cache-Control headers; do not cache authenticated responses.
 
-Enable DCR only for the callback URLs you intend to support. Registered clients are retained for 90 days and renewed through successful sign-ins. Unexchanged credentials expire after two minutes. Successful grants last up to 30 days. Refresh rotation retains spent-token identifiers and revokes the grant on replay, including concurrent reuse. Clients should serialize refresh requests.
+Enable DCR only for the callback URLs you intend to support. Registered clients are retained for 90 days and renewed through successful sign-ins. Unexchanged credentials expire after two minutes. Successful grants last up to 60 days. Refresh rotation retains spent-token identifiers and revokes the grant on replay, including concurrent reuse. Clients should serialize refresh requests.
 
 ## Cleanup and abuse controls
 

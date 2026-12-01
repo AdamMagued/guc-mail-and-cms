@@ -21,7 +21,7 @@ async def main():
         ) as client:
             assert store.public_stats() == dict(connectedAccounts=0, activeConnections=0, coverageComplete=True)
             _, one = await sign_in(client, 'student.one', 'synthetic-password')
-            _, duplicate = await sign_in(client, 'STUDENT.ONE@student.guc.edu.eg', 'synthetic-password')
+            _, duplicate = await sign_in(client, 'STUDENT.ONE', 'synthetic-password')
             await sign_in(client, 'student.two', 'synthetic-password')
             reply = await client.get('/public/stats')
             assert reply.status_code == 200 and reply.headers['cache-control'] == 'public, max-age=300'

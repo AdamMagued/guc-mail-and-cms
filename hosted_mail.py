@@ -35,7 +35,7 @@ from mcp.server.auth.routes import build_metadata
 from guc_mail import DRAFT, READ, ExchangeUnavailable, add, create_draft, fetch, mailbox_auth, request, search
 
 SCOPE = "mail"
-GRANT_LIFETIME = 30 * 24 * 3600
+GRANT_LIFETIME = 60 * 24 * 3600
 BROWSER_HEADERS = {
     "Cache-Control": "no-store",
     "Referrer-Policy": "same-origin",

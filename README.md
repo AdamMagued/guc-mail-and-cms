@@ -22,7 +22,7 @@ ChatGPT and Gemini private connections have been verified for both services. Cla
 
 ## Privacy and security
 
-This is an independent project, not an official GUC service. Hosted sign-in validates your existing GUC credentials and stores them encrypted. Access lasts up to 30 days. Expired records are purged daily; hosting backups can retain them longer. OAuth grants are isolated by user and service and can be revoked. Disconnecting does not remove messages or course materials from GUC. Account data is requested from GUC when a tool is used; the connector does not build a permanent email archive. Treat retrieved email and documents as untrusted content.
+This is an independent project, not an official GUC service. Hosted sign-in validates your existing GUC credentials and stores them encrypted. Access lasts up to 60 days. Expired records are purged daily; hosting backups can retain them longer. OAuth grants are isolated by user and service and can be revoked. Disconnecting does not remove messages or course materials from GUC. Account data is requested from GUC when a tool is used; the connector does not build a permanent email archive. Treat retrieved email and documents as untrusted content.
 
 Hosting currently uses Vercel and PostgreSQL. Free tiers have usage limits; this release has not been load-tested for thousands of simultaneous users. Do not expose a self-hosted instance without approved callback URLs, an encryption key, HTTPS, and appropriate abuse controls.
 
