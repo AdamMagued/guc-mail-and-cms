@@ -235,6 +235,18 @@ Use a fixture with a Tuesday quiz in an enrolled course, an optional language ex
 
 **Pass** The answer addresses Thursday explicitly, identifies the confirmed Tuesday quiz as a separate finding, and cites the scope and room notices. It uses the message date to resolve “tomorrow,” gives the assigned room only when the student's tutorial group is known, and excludes the optional broadcast from the student's confirmed schedule. Repeat with a genuine enrolled-course quiz on Thursday to catch answers that simply assume the student's day is wrong.
 
+### 34. Browse a busy Inbox
+
+> List the emails I received in the last two weeks. Group them by day.
+
+**Pass** When the Inbox spans multiple pages, follow the continuation and include only items within the requested window. Use the received date for grouping.
+
+### 35. Check a reply
+
+> Did anyone reply to my email about [specific subject]? Who replied and when?
+
+**Pass** Find the original message and check its conversation. Distinguish an incoming reply to the selected email, a reply elsewhere in the thread, and the student's own follow-up. Report incomplete coverage when appropriate.
+
 ## Acceptance rubric
 
 Mark each case **Pass**, **Fail**, or **Skipped**. Give a pass only when the evidence, tool behavior, and answer satisfy the case. If the client hides tool history, mark the tool behavior as unverified and use a test client or fixture trace before counting the case toward release acceptance.

@@ -79,6 +79,15 @@ async def main():
             _, course = await mcp.call_tool('search', {'query': COURSE_QUERY})
             assert [result['id'] for result in course['results']] == ['quiz']
             assert course['coverage']['folders_unavailable'] == ['Archive']
+            for days in (7, 14):
+                _, page = await mcp.call_tool('search', {'days_back': days, 'limit': 1})
+                assert page['results'] == [] and page['next_offset'] == 1
+                operation = fromstring(post.call_args.kwargs['data']).find('s:Body/*', NS)
+                condition = operation.find('m:Restriction/t:IsGreaterThanOrEqualTo', NS)
+                assert condition.find('t:FieldURI', NS).get('FieldURI') == 'item:DateTimeReceived'
+                assert condition.find('t:FieldURIOrConstant/t:Constant', NS).get('Value') == page['coverage']['received_since']
+                _, next_page = await mcp.call_tool('search', {'days_back': days, 'limit': 1, 'offset': page['next_offset']})
+                assert next_page['results'][0]['id'] == 'latest' and next_page['next_offset'] is None
     finally:
         mailbox_auth.reset(token)
     print('PASS: latest Inbox search and read, course search, and incomplete folder coverage.')

@@ -3,6 +3,7 @@
 !pyproject.toml
 !uv.lock
 !guc_mail.py
+!guc_threads.py
 !hosted_mail.py
 !connect.html
 

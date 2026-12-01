@@ -177,6 +177,18 @@ async def main():
                 assert schedule['email_candidates'][0]['received'] == '2026-11-30'
                 assert schedule['email_candidates'][1]['excerpt'] == 'Exam covers lectures 14–16.'
                 assert schedule['email_candidates'][2]['course_matches'] == []
+            # An ordinary external notification contains the only room change in its body.
+            generic = {**messages[0], 'id': 'generic', 'title': '[EXTERNAL EMAIL] Notification System'}
+            matches = [{**messages[1], 'id': f'old-{i}'} for i in range(8)] + [generic]
+            with patch('guc_cms.read', side_effect=lambda _, url: (pages[url], 'text/html')), patch(
+                'hosted_mail.search', return_value={'results': matches}
+            ), patch('hosted_mail.fetch', side_effect=lambda mid: {
+                'text': 'CSEN 702 quiz moved to H13.' if mid == 'generic' else 'Previous quiz notice.'
+            }) as reads:
+                schedule = await check('check_course_updates', topic='exam')
+                moved = next(item for item in schedule['email_candidates'] if item['id'] == 'generic')
+                assert moved['body_status'] == 'Read' and moved['course_matches'] == [course_name]
+                assert 'H13' in moved['excerpt'] and reads.call_count == 6
             for service in ('mail', 'cms'):
                 legacy = Accounts(db, key, ORIGIN, (), True, service=service)
                 assert await legacy.load_access_token(tokens['access_token']) is None
