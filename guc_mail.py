@@ -1,5 +1,6 @@
 """GUC Exchange tools for MCP clients."""
 import argparse
+import hashlib
 import logging
 import os
 import re
@@ -89,6 +90,7 @@ def request(auth, operation, build, **attrs):
         raise ValueError("The GUC credentials contain an unsupported control character.")
     # Retrying a write after a dropped response could create a second draft.
     attempts = 2 if operation in {"GetFolder", "FindFolder", "FindItem", "GetItem"} else 1
+    retrying_mailbox_lookup = False
     for attempt in range(attempts):
         try:
             with requests.Session() as session:
@@ -129,12 +131,24 @@ def request(auth, operation, build, **attrs):
         messages = document.findall(".//m:ResponseMessages/*", NS)
         if not messages:
             raise ValueError("GUC Exchange returned an unexpected response.")
+        if operation == "GetItem" and (retrying_mailbox_lookup or any(
+            get(message, "m:ResponseCode") == "ErrorNonExistentMailbox" for message in messages
+        )):
+            backend = str(reply.headers.get("X-BEServer", ""))
+            request_id = str(reply.headers.get("request-id", ""))
+            logging.getLogger(__name__).warning(
+                "GetItem diagnostic attempt=%d shape=%s success=%s backend=%s exchange_request=%s",
+                attempt + 1, get(root, ".//m:ItemShape/t:BaseShape"),
+                all(message.get("ResponseClass") == "Success" for message in messages),
+                hashlib.sha256(backend.encode()).hexdigest()[:12] if backend else "unknown",
+                request_id if re.fullmatch(r"[0-9a-fA-F-]{36}", request_id) else "unknown",
+            )
         for message in messages:
             if message.get("ResponseClass") == "Success":
                 continue
             code = get(message, "m:ResponseCode")
             if operation == "GetItem" and code == "ErrorNonExistentMailbox":
-                logging.getLogger(__name__).warning("GetItem mailbox lookup failed on attempt %d/%d", attempt + 1, attempts)
+                retrying_mailbox_lookup = True
                 if attempt + 1 < attempts:
                     # Avoid optional Exchange properties that require directory resolution.
                     shape = root.find(".//m:GetItem/m:ItemShape", NS)
