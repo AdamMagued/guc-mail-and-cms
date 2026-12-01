@@ -5,36 +5,39 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect your GUC mailbox</title>
 <style>
-  :root { color-scheme: light; background: #f5f4ee; color: #202622; font: 16px/1.55 "Instrument Sans", system-ui, sans-serif; }
-  body { margin: 0; padding: clamp(1.25rem, 6vw, 4rem); }
-  main { max-width: 30rem; margin: 4vh auto; }
-  header { border-bottom: 1px solid #b9bdb4; padding-bottom: 1rem; font-weight: 650; color: #274a39; }
-  h1 { font-size: clamp(1.5rem, 5vw, 2rem); line-height: 1.15; margin: 1.65rem 0 .65rem; letter-spacing: -.035em; }
-  p { margin: 0 0 1.25rem; }
-  form { display: grid; gap: .4rem; }
-  input { box-sizing: border-box; width: 100%; min-height: 2.75rem; border: 1px solid #778177; border-radius: .3rem; padding: .5rem .7rem; background: #fff; color: inherit; font: inherit; margin-bottom: .7rem; }
-  button { justify-self: start; min-height: 2.75rem; margin-top: .4rem; border: 0; border-radius: .3rem; background: #274a39; color: #fff; font: inherit; font-weight: 650; padding: .45rem 1rem; cursor: pointer; }
+  :root { color-scheme: light; background: #f7f6f1; color: #151514; font: 16px/1.5 Geist, -apple-system, system-ui, sans-serif; }
+  body { margin: 0; padding: clamp(1.5rem, 6vw, 4rem); }
+  main { max-width: 26rem; margin: clamp(.5rem, 8vh, 5rem) auto; }
+  h1 { font-size: clamp(2rem, 5vw, 2.75rem); line-height: 1.06; margin: 0 0 .8rem; letter-spacing: -.055em; font-weight: 650; }
+  p { margin: 0 0 1.5rem; color: #605f5a; }
+  form { display: grid; gap: .45rem; }
+  label { font-size: .9rem; font-weight: 600; }
+  .field { position: relative; display: block; margin-bottom: .8rem; }
+  .field svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke: #151514; stroke-width: 1.5; }
+  input { box-sizing: border-box; width: 100%; min-height: 3rem; border: 0; padding: .65rem .8rem; background: transparent; color: inherit; font: inherit; }
+  button { min-height: 3rem; margin-top: .4rem; border: 0; border-radius: 7px 5px 8px 5px / 5px 8px 5px 7px; background: #151514; color: #fff; font: inherit; font-weight: 600; padding: .55rem 1rem; cursor: pointer; }
   button:disabled { cursor: wait; opacity: .7; }
-  :focus-visible { outline: 3px solid #486e59; outline-offset: 3px; }
-  aside { border-top: 1px solid #b9bdb4; margin-top: 1.8rem; padding-top: 1rem; font-size: .875rem; color: #404b42; }
+  :focus-visible { outline: 2px solid #151514; outline-offset: 4px; }
+  aside { border-top: 1px solid #d8d6ce; margin-top: 1.5rem; padding-top: 1rem; font-size: .84rem; color: #605f5a; }
+  aside a { color: #151514; text-underline-offset: .18em; }
   [role="alert"] { color: #9a291c; }
+  [role="status"] { margin: .25rem 0 0; font-size: .9rem; }
+  [role="status"]:empty { display: none; }
 </style>
 </head>
 <body>
 <main>
-<header>GUC Mail Connector</header>
 <h1>Connect your GUC mailbox</h1>
-<p>Use your GUC webmail login to let the app you came from search and read email and save drafts.</p>
 {{ERROR}}
-<form method="post" action="/connect?flow={{FLOW}}" autocomplete="off">
+<form method="post" action="/connect?flow={{FLOW}}" autocomplete="off" novalidate>
 <label for="username">GUC webmail username</label>
-<input id="username" name="username" maxlength="120" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<span class="field"><svg aria-hidden="true" viewBox="0 0 656 44" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M12 2.4Q198 2.8 352 1.9T644 2.4Q654.1 2.7 653.7 12.2L654.2 31.8Q653.4 41.8 644 42Q464 41.5 304 42.1T12 42Q2.5 41.7 1.9 31.8L2.3 12.2Q2.1 2.1 12 2.4Z"/></svg><input id="username" name="username" maxlength="120" autocomplete="username" autocapitalize="none" spellcheck="false" required></span>
 <label for="password">GUC webmail password</label>
-<input id="password" name="password" type="password" maxlength="512" autocomplete="current-password" required>
+<span class="field"><svg aria-hidden="true" viewBox="0 0 656 44" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M12 2.4Q198 2.8 352 1.9T644 2.4Q654.1 2.7 653.7 12.2L654.2 31.8Q653.4 41.8 644 42Q464 41.5 304 42.1T12 42Q2.5 41.7 1.9 31.8L2.3 12.2Q2.1 2.1 12 2.4Z"/></svg><input id="password" name="password" type="password" maxlength="512" autocomplete="current-password" required></span>
 <button type="submit">Connect mailbox</button>
 <p id="connection-status" role="status" aria-live="polite"></p>
 </form>
-<aside>This is an independent connector. It verifies your login with GUC and stores your login encrypted. Access lasts up to 30 days. Expired records are purged daily; hosting backups may retain them longer. Public connection totals use a private keyed account fingerprint, expire with your connection, and never publish names or email addresses.</aside>
+<aside>GUC checks your login. This independent connector stores it encrypted so your app can stay connected for up to 30 days. <a href="https://github.com/AdamMagued/guc-mail-and-cms" rel="noreferrer">View source code</a>.</aside>
 </main>
 <script>
 const form = document.querySelector('form');
