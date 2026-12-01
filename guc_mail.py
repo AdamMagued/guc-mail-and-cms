@@ -1,15 +1,18 @@
 """GUC Exchange tools for MCP clients."""
 import argparse
+import logging
 import os
 import re
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from typing import Annotated, Any
 from urllib.parse import urlencode
-from xml.etree.ElementTree import Element, SubElement, tostring
+from xml.etree.ElementTree import Element, ParseError, SubElement, tostring
 
+from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
@@ -68,6 +71,11 @@ def credentials():
     return user, password
 
 
+class ExchangeUnavailable(ValueError):
+    """The connector could not complete an Exchange request."""
+
+
+
 def request(auth, operation, build, **attrs):
     root = Element(f"{{{NS['s']}}}Envelope")
     header = add(root, "s:Header")
@@ -78,27 +86,46 @@ def request(auth, operation, build, **attrs):
     from requests_ntlm import HttpNtlmAuth
     if any(ord(char) < 32 for char in ":".join(auth)):
         raise ValueError("The GUC credentials contain an unsupported control character.")
+    # Retrying a write after a dropped response could create a second draft.
+    attempts = 2 if operation in {"GetFolder", "FindFolder", "FindItem", "GetItem"} else 1
+    for attempt in range(attempts):
+        try:
+            with requests.Session() as session:
+                session.trust_env = False
+                session.auth = HttpNtlmAuth(*auth)
+                with session.post(
+                    HOST + "/EWS/Exchange.asmx", data=tostring(root),
+                    headers={"Content-Type": "text/xml; charset=utf-8"},
+                    timeout=(5, 15), allow_redirects=False, stream=True,
+                ) as reply:
+                    if reply.status_code == 401:
+                        raise ValueError("GUC rejected the stored webmail credentials.")
+                    if reply.status_code in (502, 503, 504):
+                        raise ExchangeUnavailable(f"HTTP {reply.status_code}")
+                    if reply.status_code != 200:
+                        raise ValueError(f"GUC Exchange request failed ({operation}, HTTP {reply.status_code}).")
+                    response = bytearray()
+                    for chunk in reply.iter_content(65536):
+                        response.extend(chunk)
+                        if len(response) > 4194304:
+                            raise ValueError("GUC Exchange response exceeded the 4 MB safety limit.")
+        except (requests.RequestException, ExchangeUnavailable) as error:
+            # Exception messages can contain request URLs or other sensitive data.
+            reason = str(error) if isinstance(error, ExchangeUnavailable) else type(error).__name__
+            logging.getLogger(__name__).warning("Exchange %s attempt %d/%d: %s", operation, attempt + 1, attempts, reason)
+            transient = isinstance(error, (
+                ExchangeUnavailable, requests.ConnectionError, requests.Timeout,
+                requests.exceptions.ChunkedEncodingError,
+            )) and not isinstance(error, requests.exceptions.SSLError)
+            if transient and attempt + 1 < attempts:
+                time.sleep(0.35)
+                continue
+            raise ExchangeUnavailable("The connector couldn't reach GUC Exchange. Try again in a moment.") from None
+        break
     try:
-        with requests.Session() as session:
-            session.trust_env = False
-            session.auth = HttpNtlmAuth(*auth)
-            with session.post(
-                HOST + "/EWS/Exchange.asmx", data=tostring(root),
-                headers={"Content-Type": "text/xml; charset=utf-8"},
-                timeout=(5, 15), allow_redirects=False, stream=True,
-            ) as reply:
-                if reply.status_code == 401:
-                    raise ValueError("GUC rejected the stored webmail credentials.")
-                if reply.status_code != 200:
-                    raise ValueError(f"GUC Exchange request failed ({operation}, HTTP {reply.status_code}).")
-                response = bytearray()
-                for chunk in reply.iter_content(65536):
-                    response.extend(chunk)
-                    if len(response) > 4194304:
-                        raise ValueError("GUC Exchange response exceeded the 4 MB safety limit.")
-    except requests.RequestException:
-        raise ValueError("Could not reach GUC Exchange. Check network access and try again.") from None
-    document = fromstring(response)
+        document = fromstring(response)
+    except (ParseError, DefusedXmlException):
+        raise ExchangeUnavailable("GUC Exchange returned an unreadable response. Try again in a moment.") from None
     messages = document.findall(".//m:ResponseMessages/*", NS)
     if not messages:
         raise ValueError("GUC Exchange returned an unexpected response.")

@@ -32,7 +32,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response, JSONRe
 from starlette.routing import Route
 from mcp.server.auth.routes import build_metadata
 
-from guc_mail import DRAFT, READ, add, create_draft, fetch, mailbox_auth, request, search
+from guc_mail import DRAFT, READ, ExchangeUnavailable, add, create_draft, fetch, mailbox_auth, request, search
 
 SCOPE = "mail"
 GRANT_LIFETIME = 30 * 24 * 3600
@@ -429,6 +429,7 @@ def make_app(accounts, verifier=None):
         ),
     )
     mailbox_slots = asyncio.Semaphore(8)
+    active_signins = set()
     template = LOGIN_TEMPLATE.read_text(encoding="utf-8")
     if cms:
         template = template.replace("GUC Mail", "GUC CMS").replace("GUC mailbox", "GUC CMS account").replace("Connect mailbox", "Connect CMS")
@@ -477,15 +478,25 @@ def make_app(accounts, verifier=None):
         user = fields.get("username", [""])[0].strip()
         password = fields.get("password", [""])[0]
         if not re.fullmatch(r"[A-Za-z0-9._@-]{1,120}", user) or not 1 <= len(password) <= 512:
-            return form(flow, "Enter your GUC webmail username and password.", 400, headers)
-        if not await asyncio.to_thread(accounts.allow_login, flow, req.client.host if req.client else "unknown", user):
-            return form(flow, "Too many attempts. Wait a few minutes and try again.", 429, headers)
-        async with mailbox_slots:
-            try:
-                await asyncio.to_thread(verifier, (user, password))
-            except ValueError as error:
-                return form(flow, str(error).replace("stored ", ""), 400, headers)
-        redirect = accounts.finish(flow, (user, password))
+            return form(flow, "Enter your GUC username and password.", 400, headers)
+        if flow in active_signins:
+            return form(flow, "This sign-in is already in progress. Wait for the first attempt.", 409, headers)
+        active_signins.add(flow)
+        try:
+            if not await asyncio.to_thread(accounts.allow_login, flow, req.client.host if req.client else "unknown", user):
+                return form(flow, "Too many attempts. Wait a few minutes and try again.", 429, headers)
+            async with mailbox_slots:
+                if await asyncio.to_thread(accounts.load, "flow", flow) is None:
+                    return HTMLResponse("This sign-in expired. Choose Connect in your app again.", 400, BROWSER_HEADERS)
+                try:
+                    await asyncio.to_thread(verifier, (user, password))
+                except ExchangeUnavailable as error:
+                    return form(flow, str(error), 503, headers)
+                except ValueError as error:
+                    return form(flow, str(error).replace("stored ", ""), 400, headers)
+            redirect = await asyncio.to_thread(accounts.finish, flow, (user, password))
+        finally:
+            active_signins.discard(flow)
         if redirect is None:
             return Response("This sign-in was already completed.", 409, BROWSER_HEADERS)
         if callback.hostname in {
