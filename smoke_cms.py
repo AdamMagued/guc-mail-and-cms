@@ -31,6 +31,38 @@ def parsing():
     assert 'private' not in material['text']
     assert next(r for r in records if r['id'].endswith('overview'))['text'] == 'Announcement'
     assert any(r['text'] == 'Quiz on Thursday' for r in records)
+    second = {'id': '13:3', 'name': 'Test Course Lab (CSEN 702)'}
+    assert guc_cms.select_course([course, second], 'csen702') == second
+    try:
+        guc_cms.select_course([course, second], 'Test')
+    except ValueError as error:
+        assert second['id'] in str(error) and course['id'] in str(error)
+    else:
+        raise AssertionError('Ambiguous course name silently selected')
+    def lookup(_auth, selected):
+        if selected == second:
+            raise ValueError('Course temporarily unavailable.')
+        return records
+    with patch('guc_cms.credentials', return_value=('student', 'synthetic')), patch(
+        'guc_cms.courses_for', return_value=[course, second]
+    ), patch('guc_cms.course_records', side_effect=lookup):
+        found = guc_cms.search('notes.pdf')
+        assert [r['id'] for r in found['results']] == [material['id']]
+        assert found['coverage']['courses_unavailable'][0]['id'] == second['id']
+        assert not found['coverage']['complete']
+        assert guc_cms.search('', course_id=course['id'], limit=1)['next_offset'] == 1
+    archive = """<div class="card"><div class="menu-header-title">Season : 3 , Title: Winter 2025</div>
+        <table id="r1_GridView1_0"><tr><td></td><td>Course</td><td>Active</td><td>12</td><td>3</td></tr></table></div>"""
+    old = guc_cms.parse_courses(archive, 'all')[0]
+    assert old['semester'] == 'Winter 2025' and not old['current_season']
+    linked = PAGE.replace('Introduction', """Introduction <a href="https://forms.gle/test">Sign up</a>
+        <input class="vodbutton" id="lecture" value="Watch Video"/>
+        <a href="javascript:void(0)">Ignore</a>""")
+    item = next(r for r in guc_cms.parse_course(linked, course) if r['type'] == 'material')
+    assert any(r['kind'] == 'form' for r in item['links'])
+    assert any(r['kind'] == 'video' for r in item['links'])
+    assert not any(r['url'].startswith('javascript:') for r in item['links'])
+    assert guc_cms.safe_url('/Uploads/3/12/8/Lab%201%20(Notes).zip').endswith('.zip')
     for url in ['https://other.example/file.pdf', '//other.example/file.pdf', '/apps/student/Chat/StnGroupChat.aspx',
                 '/Uploads/3/12/8/..', '/Uploads/3/12/8/%2e%2e', 'http://cms.guc.edu.eg/']:
         try:
@@ -68,7 +100,7 @@ async def main():
                 return await client.post('/mcp', headers={**MCP_HEADERS, 'Authorization':'Bearer ' + token}, json={
                     'jsonrpc':'2.0', 'id':1, 'method':'tools/call', 'params':{'name':'list_courses','arguments':{}},
                 })
-            def own_courses(_client):
+            def own_courses(_client, scope):
                 return [{'id':credentials()[0], 'name':'Synthetic course'}]
             with patch('guc_cms.courses_for', side_effect=own_courses):
                 responses = await asyncio.gather(call(first['access_token']), call(second['access_token']))

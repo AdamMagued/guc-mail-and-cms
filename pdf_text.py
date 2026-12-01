@@ -2,6 +2,44 @@
 import io
 import json
 import sys
+import re
+import stat
+import zipfile
+
+
+TEXT_EXTENSIONS = {'txt', 'md', 'csv', 'tsv', 'json', 'xml', 'html', 'css', 'sql', 'py',
+                   'js', 'ts', 'java', 'c', 'h', 'cpp', 'hpp', 'cs', 'v', 'vhd', 'asm'}
+
+
+def zip_member(archive, start, count, index):
+    entries = archive.infolist()
+    if len(entries) > 4000 or sum(info.file_size for info in entries) > 64 * 1024 * 1024:
+        raise ValueError('Archive exceeds extraction limits')
+    members = []
+    for info in entries:
+        name = info.orig_filename
+        parts = name.split('/')
+        if (info.is_dir() or len(name) > 256 or not name.isprintable() or '\\' in name
+                or ':' in name or any(part in ('', '.', '..') for part in parts)
+                or stat.S_IFMT(info.external_attr >> 16) not in (0, stat.S_IFREG)):
+            continue
+        extension = parts[-1].rpartition('.')[2].lower() if '.' in parts[-1] else ''
+        readable = (extension in TEXT_EXTENSIONS | {'pdf', 'docx', 'pptx'}
+                    and info.file_size <= 4 * 1024 * 1024 and not info.flag_bits & 1
+                    and info.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED))
+        members.append((info, extension, readable))
+    if index is None:
+        if start > max(1, len(members)):
+            raise ValueError('Archive listing offset outside range')
+        end = min(len(members), start - 1 + count)
+        return {'archive_members': [
+            {'member_index': i, 'name': info.filename, 'bytes': info.file_size, 'readable': readable}
+            for i, (info, _, readable) in enumerate(members[start - 1:end], start - 1)
+        ], 'total_members': len(members), 'next_page': end + 1 if end < len(members) else None}
+    if not 0 <= index < len(members) or not members[index][2]:
+        raise ValueError('Unavailable archive member')
+    info, extension, _ = members[index]
+    return info.filename, extension, archive.read(info)
 
 
 def main():
@@ -23,6 +61,16 @@ def main():
     data = sys.stdin.buffer.read(12 * 1024 * 1024 + 1)
     if len(data) > 12 * 1024 * 1024:
         raise ValueError('Document exceeds input limit')
+    member = {}
+    if mode == 'zip':
+        index = int(sys.argv[6]) if len(sys.argv) > 6 else None
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            result = zip_member(archive, start, count, index)
+        if isinstance(result, dict):
+            print(json.dumps(result))
+            return
+        name, mode, data = result
+        member = {'member_index': index, 'member_name': name}
     if mode == 'images':
         import base64
         import math
@@ -61,9 +109,13 @@ def main():
         doc = PdfReader(io.BytesIO(data))
         total = len(doc.pages)
         pages = (doc.pages[i].extract_text() or '' for i in range(start - 1, min(total, start - 1 + count)))
+    elif mode in TEXT_EXTENSIONS:
+        text = data.decode('utf-8-sig')
+        if any(ord(c) < 32 and c not in '\r\n\t\f' for c in text):
+            raise ValueError('Archive member contains binary data')
+        total = max(1, (len(text) + 7999) // 8000)
+        pages = (text[i * 8000:(i + 1) * 8000] for i in range(start - 1, min(total, start - 1 + count)))
     elif mode in ('pptx', 'docx'):
-        import re
-        import zipfile
         from defusedxml.ElementTree import fromstring
         archive = zipfile.ZipFile(io.BytesIO(data))
         entries = archive.infolist()
@@ -117,7 +169,7 @@ def main():
     end = start - 1 + len(chunks)
     if next_page is None and end < total:
         next_page = end + 1
-    print(json.dumps({'text': '\n\n'.join(chunks), 'total_pages': total,
+    print(json.dumps({**member, 'text': '\n\n'.join(chunks), 'total_pages': total,
                       'page_start': start, 'page_end': end,
                       'next_page': next_page, 'next_character_offset': next_character_offset,
                       'text_truncated': next_character_offset > 0,

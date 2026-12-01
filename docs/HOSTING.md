@@ -1,6 +1,6 @@
 # Self-hosting GUC Mail and CMS
 
-Use separate deployments for Mail and CMS. Each deployment must use its own encryption key, OAuth scope and issuer URL. A shared PostgreSQL database uses separate OAuth tables and shared abuse counters.
+Set the service to `guc` for a combined Mail and CMS deployment. Existing Mail-only and CMS-only deployments can run alongside it. Each deployment must use its own encryption key, OAuth scope and issuer URL. A shared PostgreSQL database uses separate OAuth tables and shared abuse counters.
 
 The included Docker image supports Linux. Vercel uses `api/index.py`. The static portfolio is a separate project and needs only external rewrites if you want short public aliases.
 
@@ -9,12 +9,12 @@ The included Docker image supports Linux. Vercel uses `api/index.py`. The static
 | Variable | Purpose |
 | --- | --- |
 | GUC_PUBLIC_URL | Dedicated HTTPS issuer origin, without a path |
-| GUC_CONNECTOR_SERVICE | `mail` (default) or `cms` |
+| GUC_CONNECTOR_SERVICE | `guc`, `mail` (default), or `cms` |
 | GUC_ENCRYPTION_KEY | A unique Fernet encryption key, stored in your host’s secret manager |
 | DATABASE_URL | PostgreSQL connection URL; keep it secret |
 | GUC_OAUTH_CALLBACKS | Exact approved OAuth redirect URLs, separated by whitespace |
 | GUC_OAUTH_ALLOW_LOOPBACK | Optional `1` for desktop clients using loopback callbacks |
-| GUC_RESOURCE_ALIAS | Optional HTTPS endpoint ending in `/mail` or `/cms` |
+| GUC_RESOURCE_ALIAS | Optional HTTPS endpoint ending in `/guc`, `/mail`, or `/cms` |
 | CRON_SECRET | Random secret of at least 32 characters for maintenance calls |
 
 For local synthetic tests or single-replica Docker deployments, GUC_OAUTH_DB can point to a private SQLite file instead of DATABASE_URL. Docker defaults to `/data/oauth.sqlite`; mount a persistent volume owned by UID 10001. Production must use HTTPS.

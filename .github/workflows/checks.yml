@@ -22,4 +22,7 @@ jobs:
       - run: uv run --frozen python smoke_security.py
       - run: uv run --frozen python smoke_stats.py
       - run: uv run --frozen python smoke_documents.py
+      - run: uv run --frozen python smoke_unified.py
+      - run: uv run --frozen python smoke_archives.py
+      - run: uv run --frozen python smoke_mail_search.py
       - run: uv audit --frozen

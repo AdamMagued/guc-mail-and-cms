@@ -1,0 +1,128 @@
+"""Verify unified OAuth and quiz coverage when either upstream is unavailable."""
+import asyncio
+from unittest.mock import patch
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import httpx
+from cryptography.fernet import Fernet
+
+import guc_cms
+from hosted_mail import Accounts, make_app
+from smoke_cms import COURSES, PAGE
+from smoke_hosted import CALLBACK, MCP_HEADERS, ORIGIN, sign_in
+
+
+async def main():
+    with TemporaryDirectory() as directory:
+        db = Path(directory) / 'oauth.sqlite'
+        key = Fernet.generate_key()
+        endpoint = ORIGIN + '/guc'
+        accounts = Accounts(db, key, ORIGIN, (), True, service='guc', resource_alias=endpoint)
+        app = make_app(accounts)
+        async with app.router.lifespan_context(app), httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=ORIGIN,
+        ) as client:
+            assert (await client.post('/guc', headers=MCP_HEADERS, json={})).status_code == 401
+            with patch('hosted_mail.verify_login') as verify_mail, patch('guc_cms.verify_login') as verify_cms:
+                client_id, tokens = await sign_in(client, 'student.demo', 'synthetic', scope='guc', resource=endpoint)
+                verify_mail.assert_called_once_with(('student.demo', 'synthetic'))
+                verify_cms.assert_not_called()
+
+            with patch('hosted_mail.verify_login', side_effect=ValueError('Mail rejected the test account')), patch(
+                'guc_cms.verify_login',
+            ) as verify_cms:
+                _, cms_tokens = await sign_in(client, 'cms.demo', 'synthetic', scope='guc', resource=endpoint)
+                verify_cms.assert_called_once_with(('cms.demo', 'synthetic'))
+                assert await accounts.load_access_token(cms_tokens['access_token']) is not None
+
+            authorized = await client.get('/authorize', params={
+                'response_type': 'code', 'client_id': client_id, 'redirect_uri': CALLBACK,
+                'code_challenge': 'x' * 43, 'code_challenge_method': 'S256', 'scope': 'guc', 'resource': endpoint,
+            })
+            assert authorized.is_redirect
+            target = authorized.headers['location']
+            assert (await client.get(target)).status_code == 200
+            with patch('hosted_mail.verify_login', side_effect=ValueError('Mail rejected the test account')), patch(
+                'guc_cms.verify_login', side_effect=ValueError('CMS rejected the test account'),
+            ) as verify_cms, patch.object(accounts, 'finish', wraps=accounts.finish) as finish:
+                denial = await client.post(target, data={'username': 'neither.demo', 'password': 'synthetic'},
+                                           headers={'Origin': ORIGIN})
+                verify_cms.assert_called_once_with(('neither.demo', 'synthetic'))
+                assert denial.status_code == 400 and 'sign you in to GUC Mail or student CMS' in denial.text
+                assert 'location' not in denial.headers
+                finish.assert_not_called()
+
+            reply = await client.post('/guc', headers={**MCP_HEADERS, 'Authorization': 'Bearer ' + tokens['access_token']},
+                                      json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
+            assert reply.status_code == 200
+            names = {tool['name'] for tool in reply.json()['result']['tools']}
+            assert {'search_mail', 'read_mail', 'search_cms', 'read_cms', 'check_quizzes', 'check_course_updates'} <= names
+
+            async def check(name='check_quizzes', **arguments):
+                response = await client.post(
+                    '/guc', headers={**MCP_HEADERS, 'Authorization': 'Bearer ' + tokens['access_token']},
+                    json={'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+                          'params': {'name': name, 'arguments': {'course_id': 'CSEN 702', **arguments}}},
+                )
+                call = response.json()['result']
+                assert not call.get('isError'), call
+                return call['structuredContent']
+
+            course_name = 'Microprocessors (CSEN702)'
+            course_page = PAGE.replace('Test Course', course_name)
+            student_home = COURSES.replace('Test Course', course_name)
+            ta_home = '<html><h1>Teaching Assistant</h1></html>'
+            mailbox = {'results': [{'id': 'demo', 'title': 'Course update',
+                                    'url': 'https://example.test/mail', 'received': '2026-12-01'}],
+                       'coverage': {'folders_unavailable': ['Filed notices']}}
+            mail_body = 'The quiz was postponed until Friday, December 4.'
+
+            for cms_available, mail_available in [(False, True), (True, False), (False, False), (True, True)]:
+                def cms_read(_client, url):
+                    if url == guc_cms.HOME:
+                        return (student_home if cms_available else ta_home), 'text/html'
+                    assert 'CourseViewStn.aspx?id=12&sid=3' in url
+                    assert cms_available
+                    return course_page, 'text/html'
+
+                with patch('guc_cms.read', side_effect=cms_read), patch(
+                    'hosted_mail.search', return_value=mailbox, side_effect=None if mail_available else ValueError(),
+                ) as search, patch('hosted_mail.fetch', return_value={'text': mail_body}) as fetch:
+                    result = await check()
+                    if cms_available:
+                        assert result['course'] == course_name and result['total_matches'] == 1
+                        assert 'Quiz on Thursday' in result['evidence'][0]['excerpt']
+                        assert 'CourseViewStn.aspx?id=12&sid=3' in result['evidence'][0]['source_url']
+                        assert '"CSEN702" OR "Microprocessors"' in search.call_args.args[0]
+                    else:
+                        assert result['total_matches'] is None and result['evidence'] == []
+                        assert 'student course list' in result['coverage']['cms']
+                        assert '"CSEN 702"' in search.call_args.args[0]
+                    assert '"quiz"' in search.call_args.args[0]
+                    search.assert_called_once()
+                    if mail_available:
+                        fetch.assert_called_once_with('demo')
+                        assert result['email_candidates'][0]['excerpt'] == mail_body
+                        assert result['email_candidates'][0]['url'] == 'https://example.test/mail'
+                        assert result['mail_folders_unavailable'] == ['Filed notices']
+                    else:
+                        fetch.assert_not_called()
+                        assert not result.get('email_candidates')
+                        assert 'could not be checked' in result['coverage']['email']
+
+            with patch('guc_cms.courses_for', return_value=[{'id': '315:70', 'name': course_name}]), patch(
+                'guc_cms.course_records', side_effect=ValueError('CMS is unavailable')
+            ), patch('hosted_mail.search', return_value={'results': []}) as mail_search:
+                result = await check('check_course_updates', course_id='CSEN 702', topic='assignment')
+                assert 'Could not check' in result['coverage']['cms'] and result['total_matches'] is None
+                assert '"deadline"' in mail_search.call_args.args[0]
+                assert 'email_candidates' in result
+            for service in ('mail', 'cms'):
+                legacy = Accounts(db, key, ORIGIN, (), True, service=service)
+                assert await legacy.load_access_token(tokens['access_token']) is None
+    print('PASS: unified OAuth, isolated legacy grants, and quiz evidence for Mail only, CMS only, neither, or both.')
+
+
+if __name__ == '__main__':
+    asyncio.run(main())

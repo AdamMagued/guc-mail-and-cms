@@ -19,5 +19,6 @@
       "path": "/maintenance/purge",
       "schedule": "0 2 * * *"
     }
-  ]
+  ],
+  "framework": null
 }

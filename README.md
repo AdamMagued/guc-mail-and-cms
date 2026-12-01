@@ -5,12 +5,15 @@ Let AI search your university email and course materials.
 **Want to use it? [Choose your app and connect here](https://adammagued.com/tools).**
 You do not need to download this repository or create an API key. Sign in with your own GUC account in the connector’s browser page.
 
-## Connectors
+## Connect your account
 
 | Tool | Server URL | What it does |
 | --- | --- | --- |
-| GUC Mail | https://adammagued.com/mail | Search and read email; save unsent drafts |
-| GUC CMS | https://adammagued.com/cms | List current courses, search materials, read supported documents |
+| GUC Mail & CMS | https://adammagued.com/guc | Connect once to use your mailbox and course materials together |
+| GUC Mail (existing installations) | https://adammagued.com/mail | Search and read email; save unsent drafts |
+| GUC CMS (existing installations) | https://adammagued.com/cms | List current courses, search materials, read supported documents |
+
+The combined connector works with a Mail-only account. If CMS is unavailable, you can still search and read email and save drafts. Quiz and deadline checks report which sources they could check.
 
 Mail cannot send email. CMS cannot submit assignments or change university records. CMS reads PDF, PowerPoint (.pptx), Word (.docx), and plain-text materials. `search` returns `next_offset`; follow it until `has_more` is false. `fetch` returns `next_page` and `next_character_offset` so large decks can be read without losing content. `read_pages` returns actual PDF page images, including diagrams and scanned pages, up to three at a time. PowerPoint visual rendering and legacy binary Office formats are not supported; their original files remain downloadable. File parsing runs only on Linux, with CPU, memory, input-size and wall-time limits.
 

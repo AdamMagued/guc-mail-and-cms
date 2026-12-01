@@ -1,0 +1,82 @@
+"""Exercise the mail tools against synthetic Exchange responses."""
+import asyncio
+from unittest.mock import MagicMock, patch
+from xml.etree.ElementTree import fromstring
+
+from guc_mail import NS, mailbox_auth, mcp
+
+COURSE_QUERY = '"CSEN702" quiz'
+
+
+def response(contents):
+    reply = MagicMock(status_code=200)
+    reply.__enter__.return_value = reply
+    reply.iter_content.return_value = [f'''
+        <s:Envelope xmlns:s="{NS['s']}" xmlns:m="{NS['m']}" xmlns:t="{NS['t']}">
+        <s:Body><m:ResponseMessages><m:Result ResponseClass="Success">
+        {contents}
+        </m:Result></m:ResponseMessages></s:Body></s:Envelope>
+    '''.encode()]
+    return reply
+
+
+def message(item_id, title, body=""):
+    return f'''<t:Message><t:ItemId Id="{item_id}"/><t:Subject>{title}</t:Subject>
+        <t:DateTimeReceived>2026-12-01T08:00:00Z</t:DateTimeReceived><t:Body>{body}</t:Body>
+    </t:Message>'''
+
+
+def exchange(_url, *, data, **_kwargs):
+    operation = fromstring(data).find('s:Body/*', NS)
+    if operation.tag == f'{{{NS["m"]}}}FindFolder':
+        return response('''<m:RootFolder IncludesLastItemInRange="true"><t:Folders>
+            <t:Folder><t:FolderId Id="course-folder"/><t:DisplayName>Courses</t:DisplayName></t:Folder>
+            <t:Folder><t:FolderId Id="bad-folder"/><t:DisplayName>Archive</t:DisplayName></t:Folder>
+        </t:Folders></m:RootFolder>''')
+    if operation.tag == f'{{{NS["m"]}}}GetItem':
+        assert operation.find('m:ItemIds/t:ItemId', NS).get('Id') == 'latest'
+        return response(f'<m:Items>{message("latest", "Library hours", "The library closes at 7 PM.")}</m:Items>')
+
+    assert operation.tag == f'{{{NS["m"]}}}FindItem'
+    offset = operation.find('m:IndexedPageItemView', NS).get('Offset')
+    inbox = operation.find('m:ParentFolderIds/t:DistinguishedFolderId', NS)
+    if inbox is not None:
+        assert inbox.get('Id') == 'inbox' and operation.find('m:QueryString', NS) is None
+        if offset == '0':
+            return response('''<m:RootFolder IncludesLastItemInRange="false" IndexedPagingOffset="1">
+                <t:Items><t:MeetingRequest/></t:Items></m:RootFolder>''')
+        assert offset == '1'
+        return response(f'''<m:RootFolder IncludesLastItemInRange="true">
+            <t:Items>{message("latest", "Library hours")}</t:Items></m:RootFolder>''')
+
+    assert operation.findtext('m:QueryString', namespaces=NS) == COURSE_QUERY and offset == '0'
+    folder_id = operation.find('m:ParentFolderIds/t:FolderId', NS).get('Id')
+    if folder_id == 'course-folder':
+        return response(f'''<m:RootFolder IncludesLastItemInRange="true">
+            <t:Items>{message("quiz", "CSEN702 quiz postponed")}</t:Items></m:RootFolder>''')
+    assert folder_id == 'bad-folder'
+    return response('')
+
+
+async def main():
+    token = mailbox_auth.set(('student', 'fixture-only'))
+    try:
+        with patch('requests.Session') as session:
+            post = session.return_value.__enter__.return_value.post
+            post.side_effect = exchange
+            _, latest = await mcp.call_tool('search', {'limit': 1})
+            assert [result['id'] for result in latest['results']] == ['latest']
+            assert latest['coverage'] == {'scope': 'Inbox', 'folders_unavailable': []}
+            assert post.call_count == 2
+            _, mail = await mcp.call_tool('fetch', {'id': latest['results'][0]['id']})
+            assert mail['text'] == 'The library closes at 7 PM.'
+            _, course = await mcp.call_tool('search', {'query': COURSE_QUERY})
+            assert [result['id'] for result in course['results']] == ['quiz']
+            assert course['coverage']['folders_unavailable'] == ['Archive']
+    finally:
+        mailbox_auth.reset(token)
+    print('PASS: latest Inbox search and read, course search, and incomplete folder coverage.')
+
+
+if __name__ == '__main__':
+    asyncio.run(main())
