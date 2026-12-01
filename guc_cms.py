@@ -207,9 +207,11 @@ def parse_course(html, course):
         for block in week.select('.p-3 > div'):
             strong = block.find('strong')
             if strong and strong.get_text(strip=True) in ('Announcement', 'Description'):
-                note = block.find('p')
-                if note and note.get_text(strip=True):
-                    notes.append(note.get_text(' ', strip=True))
+                note = copy(block)
+                note.find('strong').decompose()
+                content = text(note)
+                if content:
+                    notes.append(content)
                     note_links.extend(course_links(note, course['url']))
         if notes:
             match = re.fullmatch(r'(\d{4})-(\d{1,2})-(\d{1,2})', date)
@@ -337,7 +339,14 @@ def course_updates(course_id, offset, topic):
                                      tuple(map(int, re.findall(r'\d+', entry['cms_week'] or '')[:3]))),
                   reverse=True)
     end = offset + 8
-    return {'course': course['name'], 'evidence': evidence[offset:end], 'total_matches': len(evidence),
+    # A lecturer may post only a room and time in the description, without naming the event.
+    overview = next((row for row in records if row['id'].endswith('-overview')), None)
+    context = {}
+    if offset == 0 and overview and not any(row['id'] == overview['id'] for row in evidence[:end]):
+        context['course_description'] = {'id': overview['id'], 'source_url': overview['url'],
+                                         'excerpt': overview['text'][:950],
+                                         'excerpt_is_partial': len(overview['text']) > 950}
+    return {**context, 'course': course['name'], 'evidence': evidence[offset:end], 'total_matches': len(evidence),
             'next_offset': end if end < len(evidence) else None,
             'coverage': {'cms': 'Course notices and material listings checked',
                          'email': 'Not checked', 'attachments': 'Not checked'}}

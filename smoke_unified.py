@@ -111,6 +111,18 @@ async def main():
                         assert not result.get('email_candidates')
                         assert 'could not be checked' in result['coverage']['email']
 
+            # Only the email identifies the event. The room and time live in the course description.
+            with patch('guc_cms.read', side_effect=lambda _, url: (
+                student_home if url == guc_cms.HOME else course_page.replace('Announcement <script>', 'Group T3: B204 at 09:30 <script>'), 'text/html'
+            )), patch('hosted_mail.search', return_value=mailbox) as search, patch(
+                'hosted_mail.fetch', return_value={'text': 'For the exam room and time check the CMS course description.'}
+            ):
+                result = await check('check_course_updates', course_id='Microprocessors', topic='exam')
+                assert 'CSEN702' in search.call_args.args[0]
+                assert 'B204 at 09:30' in result['course_description']['excerpt']
+                assert 'CMS course description' in result['email_candidates'][0]['excerpt']
+                assert result['total_matches'] == 0
+
             with patch('guc_cms.courses_for', return_value=[{'id': '315:70', 'name': course_name}]), patch(
                 'guc_cms.course_records', side_effect=ValueError('CMS is unavailable')
             ), patch('hosted_mail.search', return_value={'results': []}) as mail_search:
