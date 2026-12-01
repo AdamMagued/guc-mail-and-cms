@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study files</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.45 system-ui}*{box-sizing:border-box}body{margin:0;padding:14px;color:CanvasText;background:Canvas}h2{font-size:1.1rem;margin:0 0 10px}.row,nav{display:flex;align-items:center;gap:8px}.row{padding:7px 0;border-top:1px solid color-mix(in srgb,CanvasText 18%,transparent)}button,a{font:inherit;color:inherit;min-height:44px;cursor:pointer}button{background:transparent;border:0;text-align:left}button:disabled{opacity:.5;cursor:default}.title{flex:1;font-weight:600;overflow-wrap:anywhere}a{display:inline-flex;align-items:center;padding-inline:6px}small{display:block;font-weight:400;opacity:.7}img{width:100%;height:auto}pre{white-space:pre-wrap;font:inherit}nav{justify-content:space-between}p{margin:8px 0}
+</style>
+<h2>Study files</h2><div id="list"></div><p role="status" id="status">Loading files…</p><section id="preview"></section>
+<script type="module">
+const list=document.querySelector('#list'), status=document.querySelector('#status'), preview=document.querySelector('#preview');
+const pending=new Map(); let sequence=0, version=0, origin='*';
+function send(message){parent.postMessage({jsonrpc:'2.0',...message},origin)}
+function request(method,params){
+  const id=++sequence;
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{pending.delete(id);reject(Error('Request timed out'))},60000);
+    pending.set(id,{resolve,reject,timer});send({id,method,params});
+  });
+}
+function element(tag,label){const el=document.createElement(tag);if(label)el.textContent=label;return el}
+function control(label,action){const button=element('button',label);button.onclick=action;return button}
+async function show(file,page){
+  const current=++version;preview.replaceChildren();status.textContent='Opening page '+page+'…';
+  const pdf=new URL(file.original_cms_url).pathname.toLowerCase().endsWith('.pdf');
+  try{
+    const reply=await request('tools/call',{name:pdf?'read_pages':file.reader,arguments:{id:file.id,file_index:file.file_index,page_start:page,page_count:1}});
+    if(current!==version)return;
+    if(reply.isError)throw Error();
+    const blocks=reply.content||[], info=reply.structuredContent||JSON.parse(blocks.find(x=>x.type==='text').text);
+    const image=blocks.find(x=>x.type==='image'&&x.mimeType==='image/jpeg');
+    if(image){const img=element('img');img.alt=file.title+', page '+page;img.src='data:image/jpeg;base64,'+image.data;preview.append(img)}
+    else if(info.document_text){preview.append(element('pre',info.document_text))}
+    else throw Error();
+    const nav=element('nav'), back=control('← Previous',()=>show(file,page-1)), next=control('Next →',()=>show(file,info.next_page));
+    back.disabled=page===1;next.disabled=!info.next_page;nav.append(back,element('span','Page '+page+(info.total_pages?' of '+info.total_pages:'')),next);preview.prepend(nav);status.textContent=file.title;
+  }catch{if(current===version)status.textContent='Preview unavailable. Select Download to open the original.'}
+}
+function render(result){
+  const data=result.structuredContent||JSON.parse(result.content.find(x=>x.type==='text').text);
+  version++;list.replaceChildren();preview.replaceChildren();status.textContent='';
+  for(const file of data.files||[data]){
+    const url=new URL(file.download_url);if(url.protocol!=='https:')continue;
+    const ext=new URL(file.original_cms_url).pathname.split('.').pop().toLowerCase();
+    const row=element('div');row.className='row';
+    const readable=['pdf','pptx','docx'].includes(ext);
+    const title=readable?control(file.title,()=>show(file,1)):element('span',file.title);title.className='title';
+    title.append(element('small',ext.toUpperCase()+(readable?' · Preview':'')));
+    const link=element('a','Download');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';
+    link.onclick=async e=>{e.preventDefault();try{const reply=await request('ui/open-link',{url:url.href});if(reply?.isError)throw Error()}catch{status.textContent='Use the download link in the chat to open the original.'}};
+    row.append(title,link);list.append(row);
+  }
+}
+window.addEventListener('message',e=>{
+  if(e.source!==parent||(origin!=='*'&&e.origin!==origin)||e.data?.jsonrpc!=='2.0')return;
+  if(e.origin!=='null')origin=e.origin;
+  const m=e.data,id=m.id;
+  if(pending.has(id)){const p=pending.get(id);clearTimeout(p.timer);pending.delete(id);if(m.error)p.reject(Error());else p.resolve(m.result)}
+  if(m.method==='ui/notifications/tool-result'){try{render(m.params)}catch{status.textContent='Use the file links in the chat.'}}
+  if(m.method==='ping')send({id,result:{}});
+});
+try{
+  await request('ui/initialize',{protocolVersion:'2026-01-26',appInfo:{name:'GUC study files',version:'1.0.0'},appCapabilities:{}});
+  send({method:'ui/notifications/initialized',params:{}});
+  new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{height:document.body.offsetHeight}})).observe(document.body);
+}catch{status.textContent='Use the file links in the chat.'}
+</script></html>

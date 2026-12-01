@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install --no-install-recommends -y ca-certificates
     && install -d -o guc-mail -g guc-mail -m 0700 /data
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
-COPY guc_mail.py guc_threads.py guc_cms.py pdf_text.py hosted_mail.py connect.html ./
+COPY guc_mail.py guc_threads.py guc_cms.py pdf_text.py hosted_mail.py connect.html study-files.html ./
 ENV GUC_OAUTH_DB=/data/oauth.sqlite
 USER guc-mail
 EXPOSE 8080
