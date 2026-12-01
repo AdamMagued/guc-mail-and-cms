@@ -110,6 +110,10 @@ def courses_for(client, scope='current'):
         raise CourseListUnavailable("The connector couldn't open the student course list for this account.") from error
 
 
+class CourseNotFound(ValueError):
+    pass
+
+
 def select_course(courses, reference):
     """Resolve against this student's visible courses. Never guess between matches."""
     exact = next((c for c in courses if c['id'] == reference), None)
@@ -129,7 +133,7 @@ def select_course(courses, reference):
     if candidates:
         choices = ', '.join(f"{c['name']} ({c['id']})" for c in candidates)
         raise ValueError('Several courses match. Choose one: ' + choices)
-    raise ValueError('Course not found. Use list_courses to see your course names and IDs.')
+    raise CourseNotFound('Course not found. Use list_courses to see your course names and IDs.')
 
 
 def text(node, limit=100_000):

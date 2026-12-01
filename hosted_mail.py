@@ -109,9 +109,10 @@ class OAuthRequestLimits:
             message = await receive()
             if message['type'] == 'http.disconnect':
                 return
-            payload.extend(message.get('body', b''))
-            if len(payload) > 16384:
+            chunk = message.get('body', b'')
+            if len(payload) + len(chunk) > 16384:
                 return await Response(status_code=413, headers=BROWSER_HEADERS)(scope, receive, send)
+            payload.extend(chunk)
             if not message.get('more_body'):
                 break
         if path in ('/register', '/authorize'):
@@ -472,7 +473,7 @@ def make_app(accounts, verifier=None):
     @mcp.custom_route("/connect", methods=["GET", "POST"])
     async def connect(req: Request):
         flow = req.query_params.get("flow", "")
-        pending = accounts.load("flow", flow) if re.fullmatch(r"[A-Za-z0-9_-]{43}", flow) else None
+        pending = await asyncio.to_thread(accounts.load, "flow", flow) if re.fullmatch(r"[A-Za-z0-9_-]{43}", flow) else None
         if pending is None:
             return expired_signin()
         # Chrome applies form-action to the entire POST redirect chain. Allow only
@@ -496,9 +497,9 @@ def make_app(accounts, verifier=None):
             return Response(status_code=415, headers=BROWSER_HEADERS)
         payload = bytearray()
         async for chunk in req.stream():
-            payload.extend(chunk)
-            if len(payload) > 4096:
+            if len(payload) + len(chunk) > 4096:
                 return Response(status_code=413, headers=BROWSER_HEADERS)
+            payload.extend(chunk)
         try:
             fields = parse_qs(payload.decode(), max_num_fields=3)
         except ValueError:
@@ -649,7 +650,7 @@ def make_app(accounts, verifier=None):
         Report coverage gaps when nothing is found."""
         try:
             result = guc_cms.course_updates(course_id, offset, topic)
-        except guc_cms.CourseListUnavailable as error:
+        except (guc_cms.CourseListUnavailable, guc_cms.CourseNotFound) as error:
             result = {"course": course_id, "evidence": [], "total_matches": None, "next_offset": None,
                       "coverage": {"cms": str(error), "attachments": "Not checked"}}
             if re.fullmatch(r"\d+:\d+", course_id):

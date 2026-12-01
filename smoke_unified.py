@@ -111,6 +111,14 @@ async def main():
                         assert not result.get('email_candidates')
                         assert 'could not be checked' in result['coverage']['email']
 
+            # Some staff accounts can open CMS but have no enrolled student courses.
+            with patch('guc_cms.courses_for', return_value=[]), patch(
+                'hosted_mail.search', return_value=mailbox
+            ), patch('hosted_mail.fetch', return_value={'text': mail_body}):
+                result = await check()
+                assert 'Course not found' in result['coverage']['cms']
+                assert result['email_candidates'][0]['excerpt'] == mail_body
+
             # Only the email identifies the event. The room and time live in the course description.
             with patch('guc_cms.read', side_effect=lambda _, url: (
                 student_home if url == guc_cms.HOME else course_page.replace('Announcement <script>', 'Group T3: B204 at 09:30 <script>'), 'text/html'

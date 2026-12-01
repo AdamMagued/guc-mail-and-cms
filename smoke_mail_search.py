@@ -29,7 +29,7 @@ def message(item_id, title, body=""):
 def exchange(_url, *, data, **_kwargs):
     operation = fromstring(data).find('s:Body/*', NS)
     if operation.tag == f'{{{NS["m"]}}}FindFolder':
-        return response('''<m:RootFolder IncludesLastItemInRange="true"><t:Folders>
+        return response('''<m:RootFolder IncludesLastItemInRange="1"><t:Folders>
             <t:Folder><t:FolderId Id="course-folder"/><t:DisplayName>Courses</t:DisplayName></t:Folder>
             <t:Folder><t:FolderId Id="bad-folder"/><t:DisplayName>Archive</t:DisplayName></t:Folder>
         </t:Folders></m:RootFolder>''')
@@ -55,7 +55,7 @@ def exchange(_url, *, data, **_kwargs):
         return response(f'''<m:RootFolder IncludesLastItemInRange="true">
             <t:Items>{message("quiz", "CSEN702 quiz postponed")}</t:Items></m:RootFolder>''')
     assert folder_id == 'bad-folder'
-    return response('')
+    return response('<m:RootFolder IncludesLastItemInRange="1"><t:Items><t:Message/></t:Items></m:RootFolder>')
 
 
 async def main():

@@ -151,8 +151,11 @@ def folders(auth):
             raise ValueError("GUC returned an invalid folder listing.")
         for folder in root.findall("t:Folders/t:Folder", NS):
             if get(folder, "t:TotalCount") != "0":
-                found[folder.find("t:FolderId", NS).attrib["Id"]] = get(folder, "t:DisplayName")
-        if root.get("IncludesLastItemInRange") == "true":
+                identifier = folder.find("t:FolderId", NS)
+                if identifier is None or not identifier.get("Id"):
+                    raise ValueError("GUC returned a folder without an ID. Please try again.")
+                found[identifier.get("Id")] = get(folder, "t:DisplayName")
+        if root.get("IncludesLastItemInRange") in {"true", "1"}:
             return list(found.items())
         next_offset = int(root.get("IndexedPagingOffset", "0"))
         if next_offset <= offset:
@@ -165,7 +168,10 @@ def message_url(item_id):
 
 
 def metadata(item):
-    item_id = item.find("t:ItemId", NS).attrib["Id"]
+    identifier = item.find("t:ItemId", NS)
+    if identifier is None or not identifier.get("Id"):
+        raise ValueError("GUC returned a message without an ID. Please try again.")
+    item_id = identifier.get("Id")
     sender = item.find("t:From/t:Mailbox", NS)
     if sender is None:
         sender = item.find("t:Sender/t:Mailbox", NS)
