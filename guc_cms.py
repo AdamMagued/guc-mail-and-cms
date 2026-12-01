@@ -53,6 +53,10 @@ def session(auth):
     return client
 
 
+class ResourceTooLarge(ValueError):
+    pass
+
+
 def read(client, url, limit=4 * 1024 * 1024):
     for _ in range(4):
         url = safe_url(url)
@@ -69,7 +73,7 @@ def read(client, url, limit=4 * 1024 * 1024):
                 for chunk in response.iter_content(65536):
                     data.extend(chunk)
                     if len(data) > limit:
-                        raise ValueError('CMS resource is larger than the supported size limit.')
+                        raise ResourceTooLarge('CMS resource is larger than the supported size limit.')
                 return bytes(data), response.headers.get('Content-Type', '')
         except requests.RequestException:
             raise ValueError('Could not reach GUC CMS. Try again shortly.') from None

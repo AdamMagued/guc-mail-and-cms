@@ -83,7 +83,10 @@ async def main():
     assert "button.disabled = true" in script and "Connecting…" in script
     documents()
     course = guc_cms.parse_courses(COURSES)[0]
+    oversized = False
     def fake_read(_client, url, **_kwargs):
+        if oversized and url.endswith('.pdf'):
+            raise guc_cms.ResourceTooLarge()
         if url.endswith('.pdf'): return pdf(), 'application/pdf'
         return PAGE.encode(), 'text/html'
     with TemporaryDirectory() as directory:
@@ -104,6 +107,10 @@ async def main():
                 assert 'attachment;' in download.headers['content-disposition']
                 assert download.headers['cache-control'] == 'no-store'
                 assert (await client.get('/download?token=invalid')).status_code == 404
+                oversized = True
+                redirect = await client.get(url)
+                assert redirect.status_code == 303 and redirect.headers['location'] == result['structuredContent']['original_cms_url']
+                oversized = False
                 denied = await call('download_file', {'id':'c999-s3-m4'})
                 assert denied.get('isError')
                 if sys.platform == 'linux':
