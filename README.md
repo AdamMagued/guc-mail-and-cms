@@ -13,6 +13,8 @@ You do not need to download this repository or create an API key. Sign in with y
 | GUC Mail (existing installations) | https://adammagued.com/mail | Search and read email; save unsent drafts |
 | GUC CMS (existing installations) | https://adammagued.com/cms | List current courses, search materials, read supported documents |
 
+To explore a course without a search term, ask to open it by name or code. The CMS reader can show the course outline, read its description, list weekly notices, or open a posting to see its links and available files.
+
 The combined connector works with a Mail-only account. If CMS is unavailable, you can still search and read email and save drafts. Quiz and deadline checks report which sources they could check.
 
 Mail cannot send email. CMS cannot submit assignments or change university records. CMS reads PDF, PowerPoint (.pptx), Word (.docx), and plain-text materials. `search` returns `next_offset`; follow it until `has_more` is false. `fetch` returns `next_page` and `next_character_offset` so large decks can be read without losing content. `read_pages` returns actual PDF page images, including diagrams and scanned pages, up to three at a time. PowerPoint visual rendering and legacy binary Office formats are not supported; their original files remain downloadable. File parsing runs only on Linux, with CPU, memory, input-size and wall-time limits.

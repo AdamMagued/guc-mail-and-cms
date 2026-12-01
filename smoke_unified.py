@@ -60,10 +60,12 @@ async def main():
             assert {'search_mail', 'read_mail', 'search_cms', 'read_cms', 'check_quizzes', 'check_course_updates'} <= names
 
             async def check(name='check_quizzes', **arguments):
+                if name in ('check_quizzes', 'check_course_updates'):
+                    arguments.setdefault('course_id', 'CSEN 702')
                 response = await client.post(
                     '/guc', headers={**MCP_HEADERS, 'Authorization': 'Bearer ' + tokens['access_token']},
                     json={'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
-                          'params': {'name': name, 'arguments': {'course_id': 'CSEN 702', **arguments}}},
+                          'params': {'name': name, 'arguments': arguments}},
                 )
                 call = response.json()['result']
                 assert not call.get('isError'), call
@@ -72,6 +74,21 @@ async def main():
             course_name = 'Microprocessors (CSEN702)'
             course_page = PAGE.replace('Test Course', course_name)
             student_home = COURSES.replace('Test Course', course_name)
+            archived = student_home.replace('prefix_GridViewcourses', 'r_GridView1_0')
+            pages = {guc_cms.HOME: student_home, guc_cms.ALL_COURSES: archived,
+                     guc_cms.HOST + '/apps/student/CourseViewStn.aspx?id=12&sid=3': course_page}
+            with patch('guc_cms.read', side_effect=lambda _, url: (pages[url], 'text/html')):
+                first = await check('read_cms', id='Microprocessors', page_count=1)
+                assert first['total_items'] == 3 and first['next_page'] == 2
+                rest = await check('read_cms', id='CSEN702', page_start=first['next_page'])
+                assert rest['next_page'] is None and len(rest['items']) == 2
+                desc = await check('read_cms', id='12:3', section='description')
+                assert desc['description']['text'] == 'Announcement'
+                notices = await check('read_cms', id='CSEN702', section='announcements')
+                assert any('Quiz on Thursday' in x['excerpt'] for x in notices['items'])
+                materials = await check('read_cms', id='CSEN702', section='materials')
+                posting = await check('read_cms', id=materials['items'][0]['id'], section='listing')
+                assert posting['files'][0].endswith('notes.pdf') and posting['links'][0]['title'] == 'External'
             ta_home = '<html><h1>Teaching Assistant</h1></html>'
             mailbox = {'results': [{'id': 'demo', 'title': 'Course update',
                                     'url': 'https://example.test/mail', 'received': '2026-12-01'}],
