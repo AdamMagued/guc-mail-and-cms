@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 from threading import BoundedSemaphore
+from contextvars import ContextVar
 from copy import copy
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +27,8 @@ ALL_COURSES = '/apps/student/ViewAllCourseStn.aspx'
 mcp = FastMCP('GUC CMS')
 # Bound parsing memory per worker; each isolated child has a 384 MiB limit.
 PDF_SLOTS = BoundedSemaphore(2)
+# A grouped download shares authorized course listings only within its own call.
+download_courses = ContextVar('download_courses', default=None)
 
 
 def safe_url(value):
@@ -370,12 +373,19 @@ def resolve_file(id, file_index=0):
     match = re.fullmatch(r'c(\d+)-s(\d+)-(?:overview|m\d+|week-\d{4}-\d{2}-\d{2})', id)
     if not match:
         raise ValueError('Use a CMS result ID returned by search.')
-    auth = credentials()
-    with session(auth) as client:
-        course = next((c for c in courses_for(client, 'all') if c['id'] == f'{match[1]}:{match[2]}'), None)
-        if course is None:
-            raise ValueError('This result is not in your CMS course list.')
-        result = next((entry for entry in parse_course(read(client, course['url'])[0], course) if entry['id'] == id), None)
+    cache = download_courses.get()
+    course_id = f'{match[1]}:{match[2]}'
+    if cache is not None and course_id in cache:
+        records = cache[course_id]
+    else:
+        with session(credentials()) as client:
+            course = next((c for c in courses_for(client, 'all') if c['id'] == course_id), None)
+            if course is None:
+                raise ValueError('This result is not in your CMS course list.')
+            records = parse_course(read(client, course['url'])[0], course)
+        if cache is not None:
+            cache[course_id] = records
+    result = next((entry for entry in records if entry['id'] == id), None)
     if result is None:
         raise ValueError('That CMS item no longer exists in the course page.')
     files = result.get('files', [])

@@ -662,6 +662,12 @@ def make_app(accounts, verifier=None):
             async with mailbox_slots:
                 marker = mailbox_auth.set(await asyncio.to_thread(accounts.account, token.subject))
                 try:
+                    if tool is download_file:
+                        cache_token = guc_cms.download_courses.set({})
+                        try:
+                            return await asyncio.to_thread(tool, **kwargs)
+                        finally:
+                            guc_cms.download_courses.reset(cache_token)
                     result = await asyncio.to_thread(tool, **kwargs)
                     if tool is guc_cms.fetch and result.get("files"):
                         result["file_delivery"] = (
