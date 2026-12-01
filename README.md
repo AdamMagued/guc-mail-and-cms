@@ -16,7 +16,7 @@ Mail cannot send email. CMS cannot submit assignments or change university recor
 
 ## Client support
 
-ChatGPT and Gemini private connections have been verified for both services. Claude Mail is connected; Claude Free permits one custom connector. Coding-agent setup prompts are provided, but end-to-end client testing remains pending for some clients. Public marketplace listings have not been published. Client plan, account, device and region restrictions apply. Gemini setup currently uses the separately verified direct endpoints (`https://guc-mail-connector.vercel.app/mcp` and `https://guc-cms-connector.vercel.app/mcp`); the website copies the appropriate URL automatically. Other clients use the short URLs above.
+ChatGPT and Gemini private connections have been verified for both services. Claude Mail is connected; Claude Free permits one custom connector. Coding-agent setup prompts are provided, but end-to-end client testing remains pending for some clients. Public marketplace listings have not been published. Client plan, account, device and region restrictions apply. The website offers the short URLs above for all clients. Full provider-by-provider testing of these short URLs, including distinguishing both services within Gemini, is still pending.
 
 ## Privacy and security
 
@@ -33,6 +33,7 @@ uv sync --locked
 uv run python smoke_hosted.py
 uv run python smoke_cms.py
 uv run python smoke_security.py
+uv run python smoke_stats.py
 uv audit --frozen
 ```
 
@@ -45,4 +46,13 @@ Keep `.env*`, database files, credentials, deployment links and private account 
 
 ## License
 
-MIT. Provider logos and university branding are not included in this repository.
+Source available under the [GUC Noncommercial License 1.0](LICENSE), based on PolyForm Noncommercial 1.0.0 with an explicit no-paid-integration condition. Free noncommercial use, modification and sharing are permitted. Paid apps, subscriptions and paid-feature integrations are prohibited; a free commercial or ad-monetized app is not automatically allowed. This is **source-available**, not OSI open source.
+
+Previously published material through commit `9bd2963` retains its MIT permissions. This change cannot revoke those rights or prevent reuse of that historical code. See [the legacy MIT license](LICENSES/MIT-legacy.txt). Third-party dependencies keep their own licenses. Provider logos and university branding are not included in this repository.
+
+
+## Public connection totals
+
+`GET /public/stats` returns aggregate currently connected GUC accounts and active app connections for this service. One GUC account connected through several providers counts once. No usernames, passwords, email addresses, tokens or fingerprints appear in this response. A keyed account fingerprint is stored only with the grant and expires or is removed when the connection does. Mail and CMS totals are separate; they must not be added together as a unique-student total.
+
+The portfolio's `/tools/stats/mail` and `/tools/stats/cms` routes proxy these totals. It shows a number only when it is positive and `coverageComplete` is true. Older grants without account fingerprints make coverage incomplete until they reconnect or expire, so no guessed or partial social-proof total is displayed. Counts are active accounts, not downloads or lifetime installs, and can be cached for five minutes.

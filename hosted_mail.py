@@ -1,6 +1,7 @@
 """OAuth entry point for a shared GUC Mail connector."""
 import asyncio
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -143,6 +144,8 @@ class Accounts:
         self.database = str(database)
         self.postgres = self.database.startswith(("postgres://", "postgresql://"))
         self.cipher = Fernet(encryption_key)
+        secret = encryption_key.encode() if isinstance(encryption_key, str) else encryption_key
+        self.stats_key = hmac.digest(secret, b'guc-public-account-count-v1', 'sha256')
         self.issuer = issuer
         self.resource = issuer + "/mcp"
         self.resource_alias = resource_alias
@@ -262,6 +265,9 @@ class Accounts:
             )
             encrypted = self.cipher.encrypt(json.dumps(auth).encode()).decode()
             self.put(db, "mailbox", grant, encrypted, now + 120, grant)
+            account = auth[0].strip().casefold().split('@', 1)[0]
+            fingerprint = hmac.digest(self.stats_key, account.encode(), 'sha256').hex()
+            self.put(db, "account", grant, fingerprint, now + 120, grant)
             self.put(db, "code", value, code.model_copy(update={"code": key(value)}), now + 120, grant)
         return construct_redirect_uri(str(params.redirect_uri), code=value, state=params.state, iss=self.issuer + "/")
 
@@ -292,7 +298,7 @@ class Accounts:
             if self.consume(db, "code", authorization_code.code) is None:
                 raise TokenError("invalid_grant", "That authorization code has already expired or been used.")
             db.execute("UPDATE oauth SET expires=? WHERE kind='client' AND id=?", (int(time.time()) + 90 * 86400, key(client.client_id)))
-            db.execute("UPDATE oauth SET expires=? WHERE kind='mailbox' AND id=? AND expires>?",
+            db.execute("UPDATE oauth SET expires=? WHERE kind IN ('mailbox', 'account') AND id=? AND expires>?",
                        (int(time.time()) + GRANT_LIFETIME, key(authorization_code.subject), int(time.time())))
             return self.issue(db, authorization_code.subject, client.client_id, authorization_code.scopes, 2**62)
 
@@ -345,6 +351,19 @@ class Accounts:
         if encrypted is None:
             raise ValueError("Connect your GUC mailbox again.")
         return tuple(json.loads(self.cipher.decrypt(encrypted.encode() if isinstance(encrypted, str) else encrypted)))
+
+    def public_stats(self):
+        now = int(time.time())
+        with self.connection() as db:
+            accounts, connections, tracked = db.execute(
+                "SELECT COUNT(DISTINCT a.data), COUNT(DISTINCT m.id), COUNT(DISTINCT a.id) "
+                "FROM oauth m LEFT JOIN oauth a ON a.kind='account' AND a.id=m.id AND a.expires>? "
+                "WHERE m.kind='mailbox' AND m.expires>? AND EXISTS "
+                "(SELECT 1 FROM oauth r WHERE r.kind='refresh' AND r.grant_id=m.grant_id AND r.expires>?)",
+                (now, now, now),
+            ).fetchone()
+        return {'connectedAccounts': accounts, 'activeConnections': connections,
+                'coverageComplete': connections == tracked}
 
     def limit(self, rules):
         now = int(time.time())
@@ -487,6 +506,12 @@ def make_app(accounts, verifier=None):
             reply = RedirectResponse(redirect, status_code=303, headers=headers)
         reply.delete_cookie(cookie)
         return reply
+
+    @mcp.custom_route('/public/stats', methods=['GET'])
+    async def public_stats(_request: Request):
+        return JSONResponse(await asyncio.to_thread(accounts.public_stats), headers={
+            'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff',
+        })
 
     @mcp.custom_route('/maintenance/purge', methods=['GET'])
     async def purge_expired(req: Request):
