@@ -12,7 +12,9 @@ You do not need to download this repository or create an API key. Sign in with y
 | GUC Mail | https://adammagued.com/mail | Search and read email; save unsent drafts |
 | GUC CMS | https://adammagued.com/cms | List current courses, search materials, read supported documents |
 
-Mail cannot send email. CMS cannot submit assignments or change university records. PDF extraction supports text PDFs within configured size and page limits; scanned documents may not return text. PDF extraction runs only on Linux with CPU, memory and wall-time limits; unsupported hosts return a download link.
+Mail cannot send email. CMS cannot submit assignments or change university records. CMS reads PDF, PowerPoint (.pptx), Word (.docx), and plain-text materials. `search` returns `next_offset`; follow it until `has_more` is false. `fetch` returns `next_page` and `next_character_offset` so large decks can be read without losing content. `read_pages` returns actual PDF page images, including diagrams and scanned pages, up to three at a time. PowerPoint visual rendering and legacy binary Office formats are not supported; their original files remain downloadable. File parsing runs only on Linux, with CPU, memory, input-size and wall-time limits.
+
+`download_file` creates a private five-minute link to an original course file, up to 4 MiB. Anyone holding that link can download it until expiry, so keep it private. Downloads recheck course access, stop when the connection is revoked, and are never cached. Larger files use the original GUC CMS URL and may require GUC sign-in. No lecture files are stored on the connector server. The 12 MiB parsing limit is separate from the 4 MiB browser-download limit.
 
 ## Client support
 

@@ -21,4 +21,5 @@ jobs:
       - run: uv run --frozen python smoke_cms.py
       - run: uv run --frozen python smoke_security.py
       - run: uv run --frozen python smoke_stats.py
+      - run: uv run --frozen python smoke_documents.py
       - run: uv audit --frozen
