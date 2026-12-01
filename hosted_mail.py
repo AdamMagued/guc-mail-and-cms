@@ -825,6 +825,10 @@ def make_app(accounts, verifier=None):
         mcp.add_tool(authenticated(tool), name=name if unified else tool.__name__, title=title, annotations=annotations,
                      description=(tool.__doc__ or '').replace('download_file', 'show_study_files') if unified else None,
                      meta={"ui": {"resourceUri": panel_uri}} if tool is download_file else None)
+    if unified:
+        # Older clients may still request the original CMS tool name.
+        mcp.add_tool(authenticated(download_file), name="download_file", title="Show study files",
+                     annotations=READ, meta={"ui": {"resourceUri": panel_uri}})
     app = mcp.streamable_http_app()
     settings = mcp.settings.auth
     metadata = build_metadata(settings.issuer_url, None, settings.client_registration_options, settings.revocation_options)
