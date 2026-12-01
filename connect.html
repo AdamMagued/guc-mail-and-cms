@@ -14,6 +14,7 @@
   form { display: grid; gap: .4rem; }
   input { box-sizing: border-box; width: 100%; min-height: 2.75rem; border: 1px solid #778177; border-radius: .3rem; padding: .5rem .7rem; background: #fff; color: inherit; font: inherit; margin-bottom: .7rem; }
   button { justify-self: start; min-height: 2.75rem; margin-top: .4rem; border: 0; border-radius: .3rem; background: #274a39; color: #fff; font: inherit; font-weight: 650; padding: .45rem 1rem; cursor: pointer; }
+  button:disabled { cursor: wait; opacity: .7; }
   :focus-visible { outline: 3px solid #486e59; outline-offset: 3px; }
   aside { border-top: 1px solid #b9bdb4; margin-top: 1.8rem; padding-top: 1rem; font-size: .875rem; color: #404b42; }
   [role="alert"] { color: #9a291c; }
@@ -31,8 +32,26 @@
 <label for="password">GUC webmail password</label>
 <input id="password" name="password" type="password" maxlength="512" autocomplete="current-password" required>
 <button type="submit">Connect mailbox</button>
+<p id="connection-status" role="status" aria-live="polite"></p>
 </form>
 <aside>This is an independent connector. It verifies your login with GUC and stores your login encrypted. Access lasts up to 30 days. Expired records are purged daily; hosting backups may retain them longer. Public connection totals use a private keyed account fingerprint, expire with your connection, and never publish names or email addresses.</aside>
 </main>
+<script>
+const form = document.querySelector('form');
+const button = form.querySelector('button');
+const label = button.textContent;
+form.addEventListener('submit', () => {
+  button.disabled = true;
+  button.textContent = 'Connecting…';
+  form.setAttribute('aria-busy', 'true');
+  document.getElementById('connection-status').textContent = 'Checking your GUC login. You will return to your app when connected.';
+});
+window.addEventListener('pageshow', () => {
+  button.disabled = false;
+  button.textContent = label;
+  form.removeAttribute('aria-busy');
+  document.getElementById('connection-status').textContent = '';
+});
+</script>
 </body>
 </html>

@@ -38,7 +38,7 @@ GRANT_LIFETIME = 30 * 24 * 3600
 BROWSER_HEADERS = {
     "Cache-Control": "no-store",
     "Referrer-Policy": "same-origin",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "Content-Security-Policy": "default-src 'none'; script-src 'sha256-fz3plibOPgwK6zdyDkTSI0HAC7bE3OWJ1EXFUbCtUkA='; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
 }
 LOGIN_TEMPLATE = Path(__file__).with_name("connect.html")
