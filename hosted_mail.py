@@ -648,7 +648,14 @@ def make_app(accounts, verifier=None):
             async with mailbox_slots:
                 marker = mailbox_auth.set(await asyncio.to_thread(accounts.account, token.subject))
                 try:
-                    return await asyncio.to_thread(tool, **kwargs)
+                    result = await asyncio.to_thread(tool, **kwargs)
+                    if tool is guc_cms.fetch and result.get("files"):
+                        presentation_tool = "show_study_files" if unified else "download_file"
+                        result["file_delivery"] = (
+                            f"When the student asks for the files, call {presentation_tool} with this "
+                            "material ID. Group the other requested materials in additional_files."
+                        )
+                    return result
                 finally:
                     mailbox_auth.reset(marker)
         return invoke
