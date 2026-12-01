@@ -19,7 +19,7 @@
   button:disabled { cursor: wait; opacity: .7; }
   :focus-visible { outline: 2px solid #151514; outline-offset: 4px; }
   aside { border-top: 1px solid #d8d6ce; margin-top: 1.5rem; padding-top: 1rem; font-size: .84rem; color: #605f5a; }
-  aside a { color: #151514; text-underline-offset: .18em; }
+  a { color: #151514; text-underline-offset: .18em; }
   [role="alert"] { color: #9a291c; }
   [role="status"] { margin: .25rem 0 0; font-size: .9rem; }
   [role="status"]:empty { display: none; }
@@ -31,7 +31,7 @@
 {{ERROR}}
 <form method="post" action="/connect?flow={{FLOW}}" autocomplete="off" novalidate>
 <label for="username">GUC username</label>
-<span class="field"><svg aria-hidden="true" viewBox="0 0 656 44" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M12 2.4Q198 2.8 352 1.9T644 2.4Q654.1 2.7 653.7 12.2L654.2 31.8Q653.4 41.8 644 42Q464 41.5 304 42.1T12 42Q2.5 41.7 1.9 31.8L2.3 12.2Q2.1 2.1 12 2.4Z"/></svg><input id="username" name="username" maxlength="120" autocomplete="username" autocapitalize="none" spellcheck="false" required></span>
+<span class="field"><svg aria-hidden="true" viewBox="0 0 656 44" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M12 2.4Q198 2.8 352 1.9T644 2.4Q654.1 2.7 653.7 12.2L654.2 31.8Q653.4 41.8 644 42Q464 41.5 304 42.1T12 42Q2.5 41.7 1.9 31.8L2.3 12.2Q2.1 2.1 12 2.4Z"/></svg><input id="username" name="username" placeholder="e.g. John.doe" maxlength="120" autocomplete="username" autocapitalize="none" spellcheck="false" required></span>
 <label for="password">GUC webmail password</label>
 <span class="field"><svg aria-hidden="true" viewBox="0 0 656 44" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M12 2.4Q198 2.8 352 1.9T644 2.4Q654.1 2.7 653.7 12.2L654.2 31.8Q653.4 41.8 644 42Q464 41.5 304 42.1T12 42Q2.5 41.7 1.9 31.8L2.3 12.2Q2.1 2.1 12 2.4Z"/></svg><input id="password" name="password" type="password" maxlength="512" autocomplete="current-password" required></span>
 <button type="submit">Connect mailbox</button>

@@ -441,12 +441,21 @@ def make_app(accounts, verifier=None):
         body = body.replace("{{ERROR}}", f'<p role="alert">{escape(error)}</p>' if error else "")
         return HTMLResponse(body, status_code=status, headers=headers)
 
+    def expired_signin():
+        page = template.partition("<main>")[0]
+        page += (
+            '<main><h1>Sign-in link expired</h1>'
+            '<p>Go back to your AI app and choose Connect again to open a new sign-in link.</p>'
+            '<a href="https://adammagued.com/tools">View setup instructions</a></main></body></html>'
+        )
+        return HTMLResponse(page, status_code=400, headers=BROWSER_HEADERS)
+
     @mcp.custom_route("/connect", methods=["GET", "POST"])
     async def connect(req: Request):
         flow = req.query_params.get("flow", "")
         pending = accounts.load("flow", flow) if re.fullmatch(r"[A-Za-z0-9_-]{43}", flow) else None
         if pending is None:
-            return HTMLResponse("This sign-in expired. Choose Connect in your app again.", 400, BROWSER_HEADERS)
+            return expired_signin()
         # Chrome applies form-action to the entire POST redirect chain. Allow only
         # this flow's already-validated OAuth callback origin, never a broad wildcard.
         _, raw = json.loads(pending)
@@ -478,9 +487,9 @@ def make_app(accounts, verifier=None):
         user = fields.get("username", [""])[0].strip()
         password = fields.get("password", [""])[0]
         if "@" in user:
-            return form(flow, "Enter your GUC username without the @ and everything after it.", 400, headers)
+            return form(flow, "Please enter your GUC username (e.g. John.doe), not your email address.", 400, headers)
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", user) or not 1 <= len(password) <= 512:
-            return form(flow, "Enter your GUC username and password.", 400, headers)
+            return form(flow, "Please enter your GUC username and password.", 400, headers)
         if flow in active_signins:
             return form(flow, "This sign-in is already in progress. Wait for the first attempt.", 409, headers)
         active_signins.add(flow)
@@ -489,11 +498,11 @@ def make_app(accounts, verifier=None):
                 return form(flow, "Too many attempts. Wait a few minutes and try again.", 429, headers)
             async with mailbox_slots:
                 if await asyncio.to_thread(accounts.load, "flow", flow) is None:
-                    return HTMLResponse("This sign-in expired. Choose Connect in your app again.", 400, BROWSER_HEADERS)
+                    return expired_signin()
                 try:
                     await asyncio.to_thread(verifier, (user, password))
-                except ExchangeUnavailable as error:
-                    return form(flow, str(error), 503, headers)
+                except ExchangeUnavailable:
+                    return form(flow, "We couldn’t reach GUC to check your login. Please try again in a moment.", 503, headers)
                 except ValueError as error:
                     return form(flow, str(error).replace("stored ", ""), 400, headers)
             redirect = await asyncio.to_thread(accounts.finish, flow, (user, password))

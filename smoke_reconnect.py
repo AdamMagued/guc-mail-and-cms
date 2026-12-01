@@ -95,7 +95,7 @@ async def reconnect():
 
             target = await start()
             error = await submit(target, "temporary-failure")
-            assert error.status_code == 503 and "Try again" in error.text
+            assert error.status_code == 503 and "Please try again" in error.text
             assert "temporary-failure" not in error.text
             pending = asyncio.create_task(submit(target, "slow"))
             try:
@@ -117,7 +117,9 @@ async def reconnect():
             flow = parse_qs(urlsplit(expired).query)["flow"][0]
             with accounts.transaction() as db:
                 db.execute("UPDATE oauth SET expires=0 WHERE kind='flow' AND id=?", (key(flow),))
-            assert "expired" in (await submit(expired, "synthetic")).text
+            page = await submit(expired, "synthetic")
+            assert page.status_code == 400 and "<h1>Sign-in link expired</h1>" in page.text
+            assert "<form" not in page.text
 
 
 if __name__ == "__main__":
