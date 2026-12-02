@@ -895,6 +895,7 @@ def create_app():
     callbacks = os.environ.get("GUC_OAUTH_CALLBACKS", "").split()
     if not local and not callbacks:
         raise ValueError("Set GUC_OAUTH_CALLBACKS to the approved app callback URLs.")
+    callbacks.extend(os.environ.get("GUC_ADDITIONAL_OAUTH_CALLBACKS", "").split())
     allow_loopback = local or os.environ.get("GUC_OAUTH_ALLOW_LOOPBACK") == "1"
     return make_app(Accounts(
         os.environ.get("DATABASE_URL") or os.environ["GUC_OAUTH_DB"], os.environ["GUC_ENCRYPTION_KEY"].encode(), url, callbacks, allow_loopback, service=os.environ.get("GUC_CONNECTOR_SERVICE", "mail"), resource_alias=os.environ.get("GUC_RESOURCE_ALIAS"),
