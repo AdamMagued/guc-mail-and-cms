@@ -25,6 +25,7 @@ jobs:
       - run: uv run --frozen python smoke_unified.py
       - run: uv run --frozen python smoke_archives.py
       - run: uv run --frozen python smoke_mail_search.py
+      - run: uv run --frozen python smoke_mail_actions.py
       - run: uv run --frozen python smoke_threads.py
       - run: uv run --frozen python smoke_reconnect.py
       - run: uv audit --frozen

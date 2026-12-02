@@ -151,6 +151,13 @@ def request(auth, operation, build, **attrs):
             if message.get("ResponseClass") == "Success":
                 continue
             code = get(message, "m:ResponseCode")
+            if operation == "SendItem":
+                request_id = reply.headers.get("request-id", "")
+                logging.getLogger(__name__).warning(
+                    "Exchange SendItem rejected: code=%s exchange_request=%s",
+                    code if re.fullmatch(r"Error[A-Za-z]+", code) else "unknown",
+                    request_id if re.fullmatch(r"[0-9a-fA-F-]{36}", request_id) else "unknown",
+                )
             if operation == "GetItem" and code == "ErrorNonExistentMailbox":
                 retrying_mailbox_lookup = True
                 if attempt + 1 < attempts:
@@ -453,8 +460,17 @@ def send_mail(draft_id: Annotated[str, Field(min_length=1, max_length=2048)]) ->
     if identifier is None or identifier.get("Id") != draft_id or not identifier.get("ChangeKey"):
         raise ValueError("Could not verify the current draft version. Read the draft again.")
 
+    def sent_folder(node):
+        add(add(node, "m:FolderShape"), "t:BaseShape", "IdOnly")
+        add(add(node, "m:FolderIds"), "t:DistinguishedFolderId", Id="sentitems")
+
+    folder = request(auth, "GetFolder", sent_folder).find("m:Folders/t:Folder/t:FolderId", NS)
+    if folder is None or not folder.get("Id"):
+        raise ValueError("Exchange did not return a Sent Items folder. The draft was not sent.")
+
     def send(node):
         add(add(node, "m:ItemIds"), "t:ItemId", Id=draft_id, ChangeKey=identifier.attrib["ChangeKey"])
+        add(add(node, "m:SavedItemFolderId"), "t:FolderId", Id=folder.attrib["Id"])
 
     request(auth, "SendItem", send, SaveItemToFolder="true")
     return {"status": "sent", "folder": "Sent Items"}

@@ -15,6 +15,7 @@ from smoke_hosted import MCP_HEADERS, ORIGIN, sign_in
 async def main():
     operations = []
     is_draft = True
+    has_sent_folder = True
 
     def exchange(auth, operation, build, **attrs):
         assert auth == ("student", "synthetic")
@@ -25,8 +26,14 @@ async def main():
             message = add(add(response, "m:Items"), "t:Message")
             add(message, "t:ItemId", Id="selected", ChangeKey="current")
             add(message, "t:IsDraft", "true" if is_draft else "false")
-        if operation == "SendItem":
+        if operation == "GetFolder":
+            assert req.find("m:FolderIds/t:DistinguishedFolderId", NS).attrib == {"Id": "sentitems"}
+            if has_sent_folder:
+                folder = add(add(response, "m:Folders"), "t:Folder")
+                add(folder, "t:FolderId", Id="resolved-sent-folder")
+        elif operation == "SendItem":
             assert req.find("m:ItemIds/t:ItemId", NS).attrib == {"Id": "selected", "ChangeKey": "current"}
+            assert req.find("m:SavedItemFolderId/t:FolderId", NS).attrib == {"Id": "resolved-sent-folder"}
             assert attrs["SaveItemToFolder"] == "true"
         elif operation == "MoveItem":
             assert req.find("m:ToFolderId/t:DistinguishedFolderId", NS).get("Id") in ("deleteditems", "inbox")
@@ -55,11 +62,14 @@ async def main():
                 assert not (await call("create_draft",to=["one@example.org","two@example.org"],subject="Quiz",body="Hello"))["isError"]
                 assert not (await call("draft_reply",id="original",body="Thanks"))["isError"]
                 assert not (await call("send_mail",draft_id="selected"))["isError"]
+                has_sent_folder = False
+                assert (await call("send_mail",draft_id="selected"))["isError"]
                 is_draft = False
                 assert (await call("send_mail",draft_id="selected"))["isError"]
                 for folder in ("deleted","inbox"):
                     assert not (await call("move_mail",id="selected",destination=folder))["isError"]
-                assert operations == ["CreateItem","CreateItem","GetItem","SendItem","GetItem","MoveItem","MoveItem"]
+                assert operations == ["CreateItem", "CreateItem", "GetItem", "GetFolder", "SendItem",
+                                      "GetItem", "GetFolder", "GetItem", "MoveItem", "MoveItem"]
     print("PASS write annotations, draft, reply, send, non-draft refusal, trash and restore after ordinary login")
 
 
