@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GUC PDF viewer</title>
+<style>
+:root { color-scheme: light dark; font: 16px system-ui; }
+body { margin: 0; padding: 12px; }
+nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+button { font: inherit; min-height: 36px; }
+[role=status] { margin: 0; flex: 1 0 100%; }
+canvas { display: block; width: min(100%, 840px); height: auto; margin: auto; }
+</style>
+<nav aria-label="PDF controls">
+<p role="status">Waiting for the PDF…</p>
+<button id="previous" disabled>Previous page</button>
+<button id="next" disabled>Next page</button>
+<button id="download" disabled>Download original PDF</button>
+</nav>
+<main><canvas aria-label="PDF page"></canvas></main>

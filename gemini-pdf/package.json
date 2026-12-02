@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "pdfjs-dist": "5.4.624"
+  },
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

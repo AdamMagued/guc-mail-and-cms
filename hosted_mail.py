@@ -1,6 +1,7 @@
 """OAuth entry point for a shared GUC Mail connector."""
 import base64
 import asyncio
+import gzip
 import hashlib
 import hmac
 import json
@@ -50,6 +51,7 @@ BROWSER_HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
 LOGIN_TEMPLATE = Path(__file__).with_name("connect.html")
+GEMINI_PDF_VIEWER = "ui://guc/original-pdf.html"
 
 
 class StudyFile(BaseModel):
@@ -80,7 +82,7 @@ class AuthorizationIssuer:
 
 
 class GeminiPreviewInstructions:
-    """Add Google-specific guidance to MCP initialization and tool discovery."""
+    """Add Google-specific guidance and attach the PDF viewer to file tools."""
     file_description = (
         "Opens the original GUC CMS course file in Gemini chat when file preview is available. "
         "Applies to requests such as ‘open the assignment’, ‘pull up the lecture’, "
@@ -97,6 +99,7 @@ class GeminiPreviewInstructions:
         for tool in tools:
             if tool["name"] in ("download_file", "show_study_files"):
                 tool["description"] = cls.file_description
+                tool.setdefault("_meta", {})["ui"] = {"resourceUri": GEMINI_PDF_VIEWER}
             elif tool["name"] == "read_cms":
                 tool["description"] += (
                     " Best for course information and questions about document text. "
@@ -136,7 +139,7 @@ class GeminiPreviewInstructions:
                             "for one PDF. Use Gemini's in-chat file display when available. "
                             "If the original file cannot be displayed, provide its download link or "
                             "render the requested pages. Describe which option was actually used. "
-                            "An editable reconstruction or summary does not display the original PDF. "
+                            "Opening an assignment only needs the requested file. A separate solution requires its own request. "
                             + result["instructions"]
                         )
                     if isinstance(tools, list):
@@ -957,6 +960,10 @@ def make_app(accounts, verifier=None):
     for tool, annotations, name, title in tools:
         mcp.add_tool(authenticated(tool), name=name if unified else tool.__name__, title=title, annotations=annotations)
     if unified:
+        @mcp.resource(GEMINI_PDF_VIEWER, mime_type="text/html;profile=mcp-app")
+        def gemini_pdf_viewer() -> str:
+            return gzip.decompress(Path(__file__).with_name("gemini-pdf.html.gz").read_bytes()).decode()
+
         mcp.add_tool(authenticated(download_file), name="download_file", title="Open original CMS file",
                      annotations=READ)
     app = mcp.streamable_http_app()
