@@ -320,7 +320,13 @@ class Accounts:
                 and url.hostname in ("localhost", "127.0.0.1", "::1")
                 and url.port and not url.username and not url.fragment
             )
-            if str(callback) not in self.callbacks and not local:
+            # Google assigns an ID to each custom app. Accept its production callback
+            # format at registration and retain exact per-client matching during OAuth.
+            google_custom_app = self.scope == "guc" and re.fullmatch(
+                r"https://oauth-redirect\.googleusercontent\.com/[ra]/user_bound_custom-mcp-[a-f0-9]{24}",
+                str(callback),
+            )
+            if str(callback) not in self.callbacks and not local and not google_custom_app:
                 raise RegistrationError("invalid_redirect_uri", "The callback is not approved for GUC Mail.")
         with self.transaction() as db:
             count = db.execute("SELECT COUNT(*) FROM oauth WHERE kind='client' AND expires>?", (int(time.time()),)).fetchone()[0]
