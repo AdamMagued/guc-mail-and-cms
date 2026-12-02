@@ -84,11 +84,12 @@ class AuthorizationIssuer:
 class GeminiPreviewInstructions:
     """Add Google-specific guidance and attach the PDF viewer to file tools."""
     file_description = (
-        "Opens the original GUC CMS course file in Gemini chat when file preview is available. "
+        "Prepares the original GUC CMS course file for reading inside a private Gemini Canvas app. "
         "Applies to requests such as ‘open the assignment’, ‘pull up the lecture’, "
         "and ‘so I can read it here’. Pass the material ID from the CMS search and set "
         "attach_pdf=true for a single PDF. PDFs up to 2 MiB are returned as original attachments. "
-        "Other files and groups have private download links."
+        "The returned viewer_url embeds an interactive PDF reader with paging. "
+        "Preparing a file does not create the Canvas. Other files and groups have private download links."
     )
 
     def __init__(self, app):
@@ -153,9 +154,10 @@ class GeminiPreviewInstructions:
                             "In Gemini, a request to open, pull up, or read a course document here "
                             "means show the original file in the chat preview in this turn. "
                             "Find the material in GUC CMS and use download_file with attach_pdf=true "
-                            "for one PDF. Use Gemini's in-chat file display when available. "
-                            "If the original file cannot be displayed, provide its download link or "
-                            "render the requested pages. Describe which option was actually used. "
+                            "for one PDF. For an in-chat reading request, create a private interactive Gemini Canvas app "
+                            "in this turn with the returned canvas_html. It embeds the original paged PDF reader "
+                            "and includes a separate download link. A request to download only needs the download URL. "
+                            "If Canvas is unavailable, state this and give the preview and download links. "
                             "Opening an assignment only needs the requested file. A separate solution requires its own request. "
                             + result["instructions"]
                         )
@@ -697,15 +699,22 @@ def make_app(accounts, verifier=None):
                 if unified and isinstance(request, Request) and request.headers.get("user-agent") == "Google":
                     if len(files) == 1:
                         source = accounts.issuer + '/download?' + urlsplit(first['download_url']).query
+                        viewer_url = source + '&view=reader'
                         # Gemini verbalizes content for its model. Keep the large PDF in
                         # the UI payload so an ordinary file request stays small.
                         return CallToolResult(
                             content=[TextContent(type='text', text=json.dumps({
                                 'title': first['title'], 'mime_type': 'application/pdf',
                                 'preview_url': source + '&view=inline',
-                                'viewer_url': source + '&view=reader',
+                                'viewer_url': viewer_url,
                                 'download_url': first['download_url'],
-                                'preview': 'For reading here, viewer_url is the interactive reader for the original PDF, suitable for an iframe in a private Canvas app. preview_url opens the native PDF separately. download_url saves it.',
+                                'status': 'ready_to_display',
+                                'presentation': 'To open this file here, create an interactive private Gemini Canvas app now using canvas_html. The reader has only been prepared. Once the Canvas is created, the student can page through the original PDF.',
+                                'canvas_html': (
+                                    f'<iframe title="{escape(first["title"], quote=True)}" src="{escape(viewer_url, quote=True)}" '
+                                    'style="width:100%;height:84vh;border:0"></iframe>'
+                                    f'<a href="{escape(first["download_url"], quote=True)}" target="_blank" rel="noreferrer">Download PDF</a>'
+                                ),
                             }))],
                             _meta={'guc/pdf': pdf.resource.model_dump(mode='json'),
                                    'guc/downloadUrl': first['download_url']},
