@@ -80,9 +80,28 @@ class AuthorizationIssuer:
 
 
 class GeminiPreviewInstructions:
-    """Add Google-specific guidance to the stateless JSON initialize response."""
+    """Add Google-specific guidance to MCP initialization and tool discovery."""
+    file_description = (
+        "Opens the original GUC CMS course file in Gemini chat when file preview is available. "
+        "Applies to requests such as ‘open the assignment’, ‘pull up the lecture’, "
+        "and ‘so I can read it here’. Pass the material ID from the CMS search and set "
+        "attach_pdf=true for a single PDF. PDFs up to 2 MiB are returned as original attachments. "
+        "Other files and groups have private download links."
+    )
+
     def __init__(self, app):
         self.app = app
+
+    @classmethod
+    def describe_tools(cls, tools):
+        for tool in tools:
+            if tool["name"] in ("download_file", "show_study_files"):
+                tool["description"] = cls.file_description
+            elif tool["name"] == "read_cms":
+                tool["description"] += (
+                    " Best for course information and questions about document text. "
+                    " An original file preview is a separate CMS capability."
+                )
 
     async def __call__(self, scope, receive, send):
         if (scope.get("type") != "http" or scope.get("method") != "POST"
@@ -101,10 +120,15 @@ class GeminiPreviewInstructions:
             if response_start is not None:
                 body = message.get("body", b"")
                 # The SDK sends JSON responses in a single ASGI body message.
-                if not message.get("more_body") and b'"protocolVersion"' in body and b'"serverInfo"' in body:
+                if not message.get("more_body") and (b'"protocolVersion"' in body or b'"tools"' in body):
                     payload = json.loads(body)
-                    result = payload.get("result")
-                    if isinstance(result, dict) and isinstance(result.get("instructions"), str):
+                    result = payload.get("result", {})
+                    tools = result.get("tools") if isinstance(result, dict) else None
+                    is_initialize = (
+                        isinstance(result, dict) and "serverInfo" in result
+                        and isinstance(result.get("instructions"), str)
+                    )
+                    if is_initialize:
                         result["instructions"] = (
                             "In Gemini, a request to open, pull up, or read a course document here "
                             "means show the original file in the chat preview in this turn. "
@@ -115,6 +139,9 @@ class GeminiPreviewInstructions:
                             "An editable reconstruction or summary does not display the original PDF. "
                             + result["instructions"]
                         )
+                    if isinstance(tools, list):
+                        self.describe_tools(tools)
+                    if is_initialize or isinstance(tools, list):
                         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
                         headers = [(name, value) for name, value in response_start["headers"]
                                    if name != b"content-length"]
