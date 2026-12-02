@@ -65,7 +65,7 @@ window.addEventListener("message", async (event) => {
     if (message.method !== "ui/notifications/tool-result") return;
     const result = message.params;
     const text = result.content?.find((block) => block.type === "text")?.text || "";
-    const link = result.structuredContent?.download_url
+    const link = result._meta?.["guc/downloadUrl"] || result.structuredContent?.download_url
         || text.match(/\[Open the original PDF\]\((https:\/\/[^\s)]+)\)/)?.[1];
     if (link) {
         try {
@@ -82,15 +82,15 @@ window.addEventListener("message", async (event) => {
             // The original attachment can still be displayed.
         }
     }
-    const resource = result.content?.find((block) =>
-        block.type === "resource" && block.resource?.mimeType === "application/pdf");
-    if (!resource?.resource.blob) {
+    const resource = result._meta?.["guc/pdf"] || result.content?.find((block) =>
+        block.type === "resource" && block.resource?.mimeType === "application/pdf")?.resource;
+    if (resource?.mimeType !== "application/pdf" || !resource.blob) {
         status.textContent = "PDF preview unavailable. Open the original download link.";
         return;
     }
     status.textContent = "Opening PDF…";
     try {
-        const bytes = Uint8Array.from(atob(resource.resource.blob), (character) => character.charCodeAt(0));
+        const bytes = Uint8Array.from(atob(resource.blob), (character) => character.charCodeAt(0));
         pdf = await getDocument({ data: bytes, worker: new PDFWorker(), isEvalSupported: false, useWasm: false }).promise;
         await showPage(1);
     } catch {

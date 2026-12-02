@@ -695,13 +695,26 @@ def make_app(accounts, verifier=None):
                 message = f"Original PDF: {first['title']}. If the client reports the PDF was saved locally, share that exact path now. In Claude, when available, call SendUserFile with files=[saved path] and display='render'. Confirm delivery only after the sharing tool succeeds. If Claude reports an unsupported PDF with no path and its code workspace has not yet run, run pwd there if available, then request the attachment once more. Otherwise report that native preview was unavailable."
                 request = mcp.get_context().request_context.request
                 if unified and isinstance(request, Request) and request.headers.get("user-agent") == "Google":
+                    if len(files) == 1:
+                        # Gemini verbalizes content for its model. Keep the large PDF in
+                        # the UI payload so an ordinary file request stays small.
+                        return CallToolResult(
+                            content=[TextContent(type='text', text=json.dumps({
+                                'title': first['title'], 'mime_type': 'application/pdf',
+                                'preview_url': accounts.issuer + '/download?' + urlsplit(first['download_url']).query + '&view=inline',
+                                'download_url': first['download_url'],
+                                'preview': 'Original PDF supplied to the connected app viewer. A private Gemini Canvas can embed preview_url when the viewer is unavailable. Display requires a viewer in this chat.',
+                            }))],
+                            _meta={'guc/pdf': pdf.resource.model_dump(mode='json'),
+                                   'guc/downloadUrl': first['download_url']},
+                        )
                     message = (
                         f"Original PDF: {first['title']}. The connector returned PDF bytes. "
                         "This does not confirm Gemini displayed a file card. "
                         "The preview URL serves the original PDF inline. If a file card is unavailable, "
                         "a private Canvas app can embed the preview URL in an iframe. "
                         "The download URL saves the same file. "
-                        f"\n[Preview PDF]({first['download_url']}&view=inline)"
+                        f"\n[Preview PDF]({accounts.issuer}/download?{urlsplit(first['download_url']).query}&view=inline)"
                         f"\n[Open the original PDF]({first['download_url']})"
                     )
                 if len(files) == 1:
