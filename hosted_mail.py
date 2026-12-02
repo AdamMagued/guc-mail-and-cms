@@ -567,7 +567,14 @@ def make_app(accounts, verifier=None):
         files = [first]
         for item in additional_files:
             files.append(issue_download(item.id, item.file_index))
-        data = {**first, 'files': files}
+        data = {**first, 'files': files, 'native_file_delivery': (
+            'When the student wants to study here and your client supports sharing output files, '
+            'use its file workspace to retrieve the requested originals from download_url. '
+            'Verify each download is the expected document. Share original PDFs directly. '
+            'For slide decks use a local presentation converter if available and share the resulting PDF. '
+            'Preserve the original slide layout. If retrieval or conversion is unavailable, '
+            'use the study panel and say which documents are available there.'
+        )}
         content = []
         pdf = next((file for file in files if urlsplit(file['original_cms_url']).path.lower().endswith('.pdf')), None)
         if pdf:
