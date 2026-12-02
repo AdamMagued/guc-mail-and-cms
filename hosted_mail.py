@@ -28,7 +28,7 @@ from mcp.server.auth.provider import (
     RefreshToken, RegistrationError, TokenError, construct_redirect_uri,
 )
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
-from mcp.types import BlobResourceContents, EmbeddedResource, CallToolResult, TextContent
+from mcp.types import BlobResourceContents, EmbeddedResource, CallToolResult, ResourceLink, TextContent
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -82,14 +82,11 @@ class AuthorizationIssuer:
 
 
 class GeminiPreviewInstructions:
-    """Add Google-specific guidance and attach the PDF viewer to file tools."""
+    """Describe original file delivery to Gemini."""
     file_description = (
-        "Prepares the original GUC CMS course file for reading inside a private Gemini Canvas app. "
-        "Returns a Canvas-ready reader and download URL for requests such as ‘open the assignment’, ‘pull up the lecture’, "
-        "and ‘so I can read it here’. Pass the material ID from the CMS search and set "
-        "attach_pdf=true for a single PDF. The reader displays original PDFs up to 2 MiB. "
-        "The returned viewer_url embeds an interactive PDF reader with paging. "
-        "Preparing a file does not create the Canvas. Other files and groups have private download links."
+        "Retrieve an original CMS document for requests such as ‘open the assignment’ or ‘so I can read it here’. "
+        "Pass the material ID and attach_pdf=true for a single PDF. Returns an application/pdf file resource "
+        "with a private HTTPS address and a separate download URL."
     )
 
     def __init__(self, app):
@@ -150,10 +147,10 @@ class GeminiPreviewInstructions:
                             "In Gemini, a request to open, pull up, or read a course document here "
                             "means show the original file in the chat preview in this turn. "
                             "Find the material in GUC CMS and use download_file with attach_pdf=true "
-                            "for one PDF. For an in-chat reading request, create a private interactive Gemini Canvas app "
-                            "in this turn with the returned canvas_html. It embeds the original paged PDF reader "
-                            "and includes a separate download link. A request to download only needs the download URL. "
-                            "If Canvas is unavailable, state this and give the preview and download links. "
+                            "for one PDF. Present that existing file as a PDF attachment using the chat's file "
+                            "presentation feature if available. Creating an HTML app changes the requested artifact. "
+                            "Only describe the PDF as attached after a successful file-sharing action. "
+                            "If unavailable, say so and include the original PDF preview and download links. "
                             "Opening an assignment only needs the requested file. A separate solution requires its own request. "
                             + result["instructions"]
                         )
@@ -694,22 +691,15 @@ def make_app(accounts, verifier=None):
                 google = unified and isinstance(request, Request) and request.headers.get("user-agent") == "Google"
                 if google and len(files) == 1:
                     source = accounts.issuer + '/download?' + urlsplit(first['download_url']).query
-                    viewer_url = source + '&view=reader'
-                    return CallToolResult(
-                        content=[TextContent(type='text', text=json.dumps({
-                            'title': first['title'], 'mime_type': 'application/pdf',
-                            'preview_url': source + '&view=inline',
-                            'viewer_url': viewer_url,
-                            'download_url': first['download_url'],
-                            'status': 'ready_to_display',
-                            'presentation': 'To open this file here, create an interactive private Gemini Canvas app now using canvas_html. The reader has only been prepared. Once the Canvas is created, the student can page through the original PDF.',
-                            'canvas_html': (
-                                f'<iframe title="{escape(first["title"], quote=True)}" src="{escape(viewer_url, quote=True)}" '
-                                'style="width:100%;height:84vh;border:0"></iframe>'
-                                f'<a href="{escape(first["download_url"], quote=True)}" target="_blank" rel="noreferrer">Download PDF</a>'
-                            ),
-                        }))],
-                    )
+                    preview_url = source + '&view=inline'
+                    return CallToolResult(content=[
+                        ResourceLink(type='resource_link', uri=preview_url, name=first['title'] + '.pdf',
+                                     title=first['title'], mimeType='application/pdf'),
+                        TextContent(type='text', text=json.dumps({
+                            'title': first['title'], 'preview_url': preview_url, 'download_url': first['download_url'],
+                            'delivery': 'Original PDF available for native attachment. A successful retrieval alone does not confirm display.',
+                        })),
+                    ])
                 with guc_cms.session(guc_cms.credentials()) as client:
                     raw, _ = guc_cms.read(client, url, limit=2 * 1024 * 1024)
                 if not raw.startswith(b'%PDF-'):
@@ -723,7 +713,7 @@ def make_app(accounts, verifier=None):
                         f"Original PDF: {first['title']}. The connector returned PDF bytes. "
                         "This does not confirm Gemini displayed a file card. "
                         "The preview URL serves the original PDF inline. If a file card is unavailable, "
-                        "a private Canvas app can embed the preview URL in an iframe. "
+                        "the preview URL opens the original file. "
                         "The download URL saves the same file. "
                         f"\n[Preview PDF]({accounts.issuer}/download?{urlsplit(first['download_url']).query}&view=inline)"
                         f"\n[Open the original PDF]({first['download_url']})"
