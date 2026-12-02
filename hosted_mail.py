@@ -28,7 +28,7 @@ from mcp.server.auth.provider import (
     RefreshToken, RegistrationError, TokenError, construct_redirect_uri,
 )
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
-from mcp.types import BlobResourceContents, EmbeddedResource, CallToolResult, ResourceLink, TextContent
+from mcp.types import BlobResourceContents, EmbeddedResource, CallToolResult, TextContent
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -85,8 +85,8 @@ class GeminiPreviewInstructions:
     """Describe original file delivery to Gemini."""
     file_description = (
         "Open an original GUC CMS file for requests like ‘pull up the assignment’ or ‘let me read it here’. "
-        "Pass the CMS material ID and attach_pdf=true for a single PDF. Use the returned reader_url in a private "
-        "Canvas Preview to show the original pages in this conversation. Include download_url for saving the file."
+        "Pass the CMS material ID and attach_pdf=true for a single PDF. Open a private Canvas Preview using "
+        "the returned canvas_html to show the original pages in this conversation."
     )
 
     def __init__(self, app):
@@ -147,8 +147,8 @@ class GeminiPreviewInstructions:
                             "In Gemini, a request to open, pull up, or read a course document here "
                             "means show the original file in the chat preview in this turn. "
                             "Search GUC CMS for the file once if its material ID is unknown, then call download_file "
-                            "with attach_pdf=true. Open a private Canvas app now with the returned reader_url in a "
-                            "full-width iframe and a download button using download_url. The reader already displays the "
+                            "with attach_pdf=true. Open a private Canvas app now with the returned canvas_html, which "
+                            "already includes the reader and download button. The reader displays the "
                             "original pages. Use the existing URL without recreating the document or extracting its text. "
                             "If Canvas is unavailable, give the original PDF preview and download links. "
                             "Opening an assignment only needs the requested file. A separate solution requires its own request. "
@@ -691,16 +691,18 @@ def make_app(accounts, verifier=None):
                 google = unified and isinstance(request, Request) and request.headers.get("user-agent") == "Google"
                 if google and len(files) == 1:
                     source = accounts.issuer + '/download?' + urlsplit(first['download_url']).query
-                    preview_url = source + '&view=inline'
-                    return CallToolResult(content=[
-                        ResourceLink(type='resource_link', uri=preview_url, name=first['title'] + '.pdf',
-                                     title=first['title'], mimeType='application/pdf'),
-                        TextContent(type='text', text=json.dumps({
-                            'title': first['title'], 'preview_url': preview_url, 'download_url': first['download_url'],
-                            'reader_url': source + '&view=reader',
-                            'delivery': 'To open the original here, open a private Canvas app now with reader_url in a full-width iframe and a download button using download_url. Use the existing URL. The reader has paging controls.',
-                        })),
-                    ])
+                    reader_url = source + '&view=reader'
+                    canvas_html = (
+                        f'<iframe title="{escape(first["title"], quote=True)}" src="{escape(reader_url, quote=True)}" '
+                        'style="display:block;width:100%;height:84vh;border:0"></iframe>'
+                        f'<a href="{escape(first["download_url"], quote=True)}" target="_blank" rel="noreferrer">Download PDF</a>'
+                    )
+                    return CallToolResult(content=[TextContent(type='text', text=json.dumps({
+                        'title': first['title'], 'preview_url': source + '&view=inline',
+                        'download_url': first['download_url'], 'reader_url': reader_url,
+                        'canvas_html': canvas_html,
+                        'delivery': 'For an open or read-here request, open a private Canvas Preview now using canvas_html. It displays the original PDF with paging and download. The URLs alone are the fallback.',
+                    }))])
                 with guc_cms.session(guc_cms.credentials()) as client:
                     raw, _ = guc_cms.read(client, url, limit=2 * 1024 * 1024)
                 if not raw.startswith(b'%PDF-'):
