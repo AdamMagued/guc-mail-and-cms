@@ -84,9 +84,9 @@ class AuthorizationIssuer:
 class GeminiPreviewInstructions:
     """Describe original file delivery to Gemini."""
     file_description = (
-        "Retrieve an original CMS document for requests such as ‘open the assignment’ or ‘so I can read it here’. "
-        "Pass the material ID and attach_pdf=true for a single PDF. Returns an application/pdf file resource "
-        "with a private HTTPS address and a separate download URL."
+        "Open an original GUC CMS file for requests like ‘pull up the assignment’ or ‘let me read it here’. "
+        "Pass the CMS material ID and attach_pdf=true for a single PDF. Use the returned reader_url in a private "
+        "Canvas Preview to show the original pages in this conversation. Include download_url for saving the file."
     )
 
     def __init__(self, app):
@@ -146,11 +146,11 @@ class GeminiPreviewInstructions:
                         result["instructions"] = (
                             "In Gemini, a request to open, pull up, or read a course document here "
                             "means show the original file in the chat preview in this turn. "
-                            "Find the material in GUC CMS and use download_file with attach_pdf=true "
-                            "for one PDF. Present that existing file as a PDF attachment using the chat's file "
-                            "presentation feature if available. Creating an HTML app changes the requested artifact. "
-                            "Only describe the PDF as attached after a successful file-sharing action. "
-                            "If unavailable, say so and include the original PDF preview and download links. "
+                            "Search GUC CMS for the file once if its material ID is unknown, then call download_file "
+                            "with attach_pdf=true. Open a private Canvas app now with the returned reader_url in a "
+                            "full-width iframe and a download button using download_url. The reader already displays the "
+                            "original pages. Use the existing URL without recreating the document or extracting its text. "
+                            "If Canvas is unavailable, give the original PDF preview and download links. "
                             "Opening an assignment only needs the requested file. A separate solution requires its own request. "
                             + result["instructions"]
                         )
@@ -698,7 +698,7 @@ def make_app(accounts, verifier=None):
                         TextContent(type='text', text=json.dumps({
                             'title': first['title'], 'preview_url': preview_url, 'download_url': first['download_url'],
                             'reader_url': source + '&view=reader',
-                            'delivery': 'Original PDF available for native attachment. A successful retrieval alone does not confirm display.',
+                            'delivery': 'To open the original here, open a private Canvas app now with reader_url in a full-width iframe and a download button using download_url. Use the existing URL. The reader has paging controls.',
                         })),
                     ])
                 with guc_cms.session(guc_cms.credentials()) as client:
