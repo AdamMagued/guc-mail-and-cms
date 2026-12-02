@@ -698,8 +698,10 @@ def make_app(accounts, verifier=None):
                     message = (
                         f"Original PDF: {first['title']}. The connector returned PDF bytes. "
                         "This does not confirm Gemini displayed a file card. "
-                        "If Gemini has no visible attachment, give the reader the direct link below. "
-                        "For an in-chat visual fallback, retrieve rendered pages with read_pages. "
+                        "The preview URL serves the original PDF inline. If a file card is unavailable, "
+                        "a private Canvas app can embed the preview URL in an iframe. "
+                        "The download URL saves the same file. "
+                        f"\n[Preview PDF]({first['download_url']}&view=inline)"
                         f"\n[Open the original PDF]({first['download_url']})"
                     )
                 if len(files) == 1:
@@ -763,10 +765,18 @@ def make_app(accounts, verifier=None):
         filename = unquote(filename).replace('\\', '/').rsplit('/', 1)[-1]
         filename = ''.join(c for c in filename if c.isprintable()).strip(' .') or 'download'
         fallback = re.sub(r'[^a-zA-Z0-9_.-]', '_', filename)
-        disposition = f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{quote(filename, safe="")}'
         media_type = mimetypes.guess_type(filename)[0] or 'application/octet-stream'
-        return Response(data, media_type=media_type, headers={**BROWSER_HEADERS,
-                        'Referrer-Policy': 'no-referrer', 'Content-Disposition': disposition})
+        headers = {**BROWSER_HEADERS, 'Referrer-Policy': 'no-referrer'}
+        disposition = 'attachment'
+        if (unified and req.query_params.get('view') == 'inline' and media_type == 'application/pdf'
+                and data.startswith(b'%PDF-')):
+            disposition = 'inline'
+            headers['Content-Security-Policy'] = (
+                "default-src 'none'; base-uri 'none'; form-action 'none'; "
+                "frame-ancestors https://gemini.google.com https://*.scf.usercontent.goog https://scf.usercontent.goog"
+            )
+        headers['Content-Disposition'] = f'{disposition}; filename="{fallback}"; filename*=UTF-8\'\'{quote(filename, safe="")}'
+        return Response(data, media_type=media_type, headers=headers)
 
     @mcp.custom_route('/public/stats', methods=['GET'])
     async def public_stats(_request: Request):
