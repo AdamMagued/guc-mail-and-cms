@@ -320,10 +320,10 @@ class Accounts:
                 and url.hostname in ("localhost", "127.0.0.1", "::1")
                 and url.port and not url.username and not url.fragment
             )
-            # Google assigns an ID to each custom app. Accept its production callback
+            # Google assigns an ID to each custom app. Accept its documented callback
             # format at registration and retain exact per-client matching during OAuth.
             google_custom_app = self.scope == "guc" and re.fullmatch(
-                r"https://oauth-redirect\.googleusercontent\.com/[ra]/user_bound_custom-mcp-[a-f0-9]{24}",
+                r"https://oauth-redirect(?:-test|-sandbox)?\.googleusercontent\.com/[ra]/user_bound_custom-mcp-[a-f0-9]{24}",
                 str(callback),
             )
             if str(callback) not in self.callbacks and not local and not google_custom_app:
