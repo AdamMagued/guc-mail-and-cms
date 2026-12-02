@@ -37,15 +37,16 @@ async function show(file,page,supplied){
 function render(result){
   const data=result.structuredContent||JSON.parse(result.content.find(x=>x.type==='text').text);
   version++;list.replaceChildren();preview.replaceChildren();status.textContent='';
-  let firstReadable;
+  let firstReadable, firstPdf;
   for(const file of data.files||[data]){
     const url=new URL(file.download_url);if(url.protocol!=='https:')continue;
     const ext=new URL(file.original_cms_url).pathname.split('.').pop().toLowerCase();
     const row=element('div');row.className='row';
     const readable=['pdf','pptx','docx'].includes(ext);
+    if(ext==='pdf' && !firstPdf) firstPdf=file;
     if(readable && !firstReadable) firstReadable=file;
     const title=readable?control(file.title,()=>show(file,1)):element('span',file.title);title.className='title';
-    title.append(element('small',ext.toUpperCase()+(readable?' · Preview':'')));
+    title.append(element('small',ext.toUpperCase()+(ext==='pdf'?' · View pages':readable?' · Read text':'')));
     const link=element('a','Download');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';
     link.onclick=async e=>{e.preventDefault();try{const reply=await request('ui/open-link',{url:url.href});if(reply?.isError)throw Error()}catch{status.textContent='Use the download link in the chat to open the original.'}};
     row.append(title,link);list.append(row);
@@ -54,7 +55,8 @@ function render(result){
   const file=cover && (data.files||[data]).find(f=>f.id===cover.id && f.file_index===cover.file_index);
   if(file && result.content?.some(block=>block.type==='image' && block.mimeType==='image/jpeg')){
     show(file,1,{structuredContent:cover,content:result.content});
-  }else if(firstReadable) show(firstReadable,1);
+  }else if(firstPdf) show(firstPdf,1);
+  else if(firstReadable) show(firstReadable,1);
 }
 window.addEventListener('message',e=>{
   if(e.source!==parent||(origin!=='*'&&e.origin!==origin)||e.data?.jsonrpc!=='2.0')return;
