@@ -1,4 +1,4 @@
-"""Verify write consent and the Exchange operations without touching a real mailbox."""
+"""Verify how mail actions are exposed and executed without touching a real mailbox."""
 import asyncio
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -47,10 +47,11 @@ async def main():
                 return resp.json()["result"]
             with patch("guc_mail.request", side_effect=exchange):
                 _, tokens = await sign_in(client, "student", "synthetic", scope="guc", resource=endpoint)
-                for name, args in [("send_mail", {"draft_id":"selected"}), ("move_mail", {"id":"selected","destination":"deleted"})]:
-                    assert (await call(name, **args))["isError"]
-                assert not operations
-                _, tokens = await sign_in(client, "student", "synthetic", scope="guc", resource=endpoint, manage_mail=True)
+                listing = await client.post("/guc", headers={**MCP_HEADERS, "Authorization": "Bearer " + tokens["access_token"]},
+                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+                tools = {tool["name"]: tool["annotations"] for tool in listing.json()["result"]["tools"]}
+                for name in ("send_mail", "move_mail"):
+                    assert tools[name]["readOnlyHint"] is False and tools[name]["destructiveHint"] is True
                 assert not (await call("create_draft",to=["one@example.org","two@example.org"],subject="Quiz",body="Hello"))["isError"]
                 assert not (await call("draft_reply",id="original",body="Thanks"))["isError"]
                 assert not (await call("send_mail",draft_id="selected"))["isError"]
@@ -59,7 +60,7 @@ async def main():
                 for folder in ("deleted","inbox"):
                     assert not (await call("move_mail",id="selected",destination=folder))["isError"]
                 assert operations == ["CreateItem","CreateItem","GetItem","SendItem","GetItem","MoveItem","MoveItem"]
-    print("PASS optional permission, two-recipient draft, reply draft, send, non-draft refusal, trash and restore")
+    print("PASS write annotations, draft, reply, send, non-draft refusal, trash and restore after ordinary login")
 
 
 if __name__ == "__main__":

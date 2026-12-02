@@ -359,7 +359,7 @@ class Accounts:
             self.put(db, "flow", flow, payload, int(time.time()) + 600)
         return self.issuer + "/connect?" + urlencode({"flow": flow})
 
-    def finish(self, flow, auth, manage_mail=False):
+    def finish(self, flow, auth):
         grant = secrets.token_urlsafe(32)
         value = secrets.token_urlsafe(32)
         now = int(time.time())
@@ -377,8 +377,6 @@ class Accounts:
             )
             encrypted = self.cipher.encrypt(json.dumps(auth).encode()).decode()
             self.put(db, "mailbox", grant, encrypted, now + 120, grant)
-            if manage_mail and self.scope == "guc":
-                self.put(db, "manage-mail", grant, "1", now + 120, grant)
             account = auth[0].strip().casefold().split('@', 1)[0]
             fingerprint = hmac.digest(self.stats_key, account.encode(), 'sha256').hex()
             self.put(db, "account", grant, fingerprint, now + 120, grant)
@@ -412,7 +410,7 @@ class Accounts:
             if self.consume(db, "code", authorization_code.code) is None:
                 raise TokenError("invalid_grant", "That authorization code has already expired or been used.")
             db.execute("UPDATE oauth SET expires=? WHERE kind='client' AND id=?", (int(time.time()) + 90 * 86400, key(client.client_id)))
-            db.execute("UPDATE oauth SET expires=? WHERE kind IN ('mailbox', 'account', 'manage-mail') AND id=? AND expires>?",
+            db.execute("UPDATE oauth SET expires=? WHERE kind IN ('mailbox', 'account') AND id=? AND expires>?",
                        (int(time.time()) + GRANT_LIFETIME, key(authorization_code.subject), int(time.time())))
             return self.issue(db, authorization_code.subject, client.client_id, authorization_code.scopes, 2**62)
 
@@ -572,11 +570,6 @@ def make_app(accounts, verifier=None):
     elif cms:
         template = template.replace("GUC Mail", "GUC CMS").replace("GUC mailbox", "GUC CMS account").replace("Connect mailbox", "Connect CMS")
         template = template.replace("search and read email and save drafts", "list your courses, search materials, and read course documents")
-    template = template.replace("{{MAIL_PERMISSION}}", (
-        '<label class="permission"><input type="checkbox" name="manage_mail" value="yes"> '
-        'Allow this app to send drafts and move messages to Deleted Items or Inbox when I ask.</label>'
-        if unified else ""
-    ))
     template = template.replace("{{SERVICE_DESCRIPTION}}", "CMS course materials" if cms else "email")
 
     def form(flow, error="", status=200, headers=BROWSER_HEADERS):
@@ -648,7 +641,7 @@ def make_app(accounts, verifier=None):
                     return form(flow, "We couldn’t reach GUC to check your login. Please try again in a moment.", 503, headers)
                 except ValueError as error:
                     return form(flow, str(error).replace("stored ", ""), 400, headers)
-            redirect = await asyncio.to_thread(accounts.finish, flow, (user, password), unified and fields.get("manage_mail") == ["yes"])
+            redirect = await asyncio.to_thread(accounts.finish, flow, (user, password))
         finally:
             active_signins.discard(flow)
         if redirect is None:
@@ -812,8 +805,6 @@ def make_app(accounts, verifier=None):
             token = get_access_token()
             if token is None or not token.subject:
                 raise ValueError("Connect your GUC account first.")
-            if tool in (send_mail, move_mail) and not await asyncio.to_thread(accounts.load, "manage-mail", token.subject):
-                raise ValueError("Reconnect GUC Mail & CMS and enable the checkbox for sending and moving mail.")
             async with mailbox_slots:
                 marker = mailbox_auth.set(await asyncio.to_thread(accounts.account, token.subject))
                 try:
