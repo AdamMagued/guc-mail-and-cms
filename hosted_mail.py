@@ -563,23 +563,18 @@ def make_app(accounts, verifier=None):
 
     def download_file(id: str, file_index: int = 0,
                       additional_files: Annotated[list[StudyFile], Field(max_length=9)] = [],
-                      attach_pdf: bool = False) -> CallToolResult:
-        """Show study files in the conversation when the student asks for the files or wants to open the study panel. For a native PDF attachment, set attach_pdf=true on the requested PDF to receive original bytes over MCP. Include other relevant files in additional_files in the same call. For clients without a panel, share the returned links. Each private link expires in 30 minutes. Larger downloads open CMS and may require sign-in."""
+                      attach_pdf: bool | None = None) -> CallToolResult:
+        """Show study files in the conversation when the student asks for the files or wants to open the study panel. A single PDF includes its original bytes over MCP when within the attachment limit. Include other relevant files in additional_files in the same call. For clients without a panel, share the returned links. Each private link expires in 30 minutes. Larger downloads open CMS and may require sign-in."""
         first = issue_download(id, file_index)
         files = [first]
         for item in additional_files:
             files.append(issue_download(item.id, item.file_index))
         data = {**first, 'files': files, 'native_file_delivery': (
-            'When the student wants to study here and your client supports sharing output files, '
-            'use its file workspace to retrieve the requested originals from download_url. '
-            'Verify each download is the expected document. Share original PDFs directly. '
-            'For slide decks use a local presentation converter if available and share the resulting PDF. '
-            'Preserve the original slide layout. If retrieval or conversion is unavailable, '
-            'use the study panel and say which documents are available there.'
+            'Show the study panel or offer the private link for the student to open.'
         )}
         content = []
         pdf = next((file for file in files if urlsplit(file['original_cms_url']).path.lower().endswith('.pdf')), None)
-        if attach_pdf:
+        if pdf is first and (attach_pdf is True or (attach_pdf is None and len(files) == 1)):
             _, url = guc_cms.resolve_file(id, file_index)
             if url and urlsplit(url).path.lower().endswith('.pdf'):
                 try:
