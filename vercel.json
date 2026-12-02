@@ -5,7 +5,8 @@
   ],
   "functions": {
     "api/index.py": {
-      "maxDuration": 300
+      "maxDuration": 300,
+      "includeFiles": "{guc-logo.png,guc-icon.png,favicon.ico}"
     }
   },
   "rewrites": [

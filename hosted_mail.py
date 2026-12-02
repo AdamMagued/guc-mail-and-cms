@@ -28,7 +28,7 @@ from mcp.server.auth.provider import (
     RefreshToken, RegistrationError, TokenError, construct_redirect_uri,
 )
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
-from mcp.types import BlobResourceContents, EmbeddedResource, CallToolResult, TextContent
+from mcp.types import BlobResourceContents, EmbeddedResource, CallToolResult, Icon, TextContent
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -51,6 +51,9 @@ BROWSER_HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
 LOGIN_TEMPLATE = Path(__file__).with_name("connect.html")
+GUC_LOGO = Path(__file__).with_name("guc-logo.png")
+GUC_ICON = Path(__file__).with_name("guc-icon.png")
+GUC_FAVICON = Path(__file__).with_name("favicon.ico")
 GEMINI_PDF_VIEWER = "ui://guc/original-pdf.html"
 
 
@@ -536,8 +539,12 @@ def make_app(accounts, verifier=None):
 
     verifier = verifier or (verify_either if unified else guc_cms.verify_login if cms else verify_login)
     origin = urlsplit(accounts.issuer)
+    connector_name = 'GUC: Mail & CMS' if unified else 'GUC CMS' if cms else 'GUC Mail'
+    icons = [Icon(src=accounts.issuer + '/guc-icon.png', mimeType='image/png', sizes=['64x64'])]
     mcp = FastMCP(
-        "GUC Mail & CMS" if unified else "GUC CMS" if cms else "GUC Mail", auth_server_provider=accounts, stateless_http=True, json_response=True,
+        connector_name, auth_server_provider=accounts, stateless_http=True, json_response=True,
+        website_url=accounts.issuer + "/",
+        icons=icons,
         instructions=(
             "Use GUC Mail & CMS for GUC university email, professor and TA messages, course announcements, "
             "quiz and exam dates or topics, lecture slides, tutorials, practice assignments, and past papers. "
@@ -585,6 +592,34 @@ def make_app(accounts, verifier=None):
             '<a href="https://adammagued.com/tools">View setup instructions</a></main></body></html>'
         )
         return HTMLResponse(page, status_code=400, headers=BROWSER_HEADERS)
+
+    @mcp.custom_route('/guc-logo.png', methods=['GET'])
+    async def guc_logo(_request: Request):
+        return Response(GUC_LOGO.read_bytes(), media_type='image/png', headers={
+            'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff',
+        })
+
+    @mcp.custom_route('/guc-icon.png', methods=['GET'])
+    @mcp.custom_route('/favicon.ico', methods=['GET'])
+    async def connector_icon(req: Request):
+        file, mime = (GUC_FAVICON, 'image/x-icon') if req.url.path == '/favicon.ico' else (GUC_ICON, 'image/png')
+        return Response(file.read_bytes(), media_type=mime, headers={
+            'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff',
+        })
+
+    @mcp.custom_route('/', methods=['GET'])
+    async def connector_home(_request: Request):
+        title = escape(connector_name)
+        return HTMLResponse(
+            '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<link rel="icon" href="/favicon.ico" sizes="any">'
+            '<link rel="icon" href="/guc-icon.png" type="image/png" sizes="64x64">'
+            f'<title>{title}</title></head><body><main><h1>{title}</h1>'
+            '<a href="https://adammagued.com/tools/guc">Connector setup</a></main></body></html>',
+            headers={**BROWSER_HEADERS, 'Content-Security-Policy':
+                     "default-src 'none'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'"},
+        )
 
     @mcp.custom_route("/connect", methods=["GET", "POST"])
     async def connect(req: Request):
@@ -999,7 +1034,8 @@ def make_app(accounts, verifier=None):
     if unified:
         tools.append((check_course_updates, READ, "check_course_updates", "Check course dates and deadlines"))
     for tool, annotations, name, title in tools:
-        mcp.add_tool(authenticated(tool), name=name if unified else tool.__name__, title=title, annotations=annotations)
+        mcp.add_tool(authenticated(tool), name=name if unified else tool.__name__, title=title,
+                     annotations=annotations, icons=icons)
     if unified:
         @mcp.resource(
             GEMINI_PDF_VIEWER,
@@ -1013,7 +1049,7 @@ def make_app(accounts, verifier=None):
             return gzip.decompress(Path(__file__).with_name("gemini-pdf.html.gz").read_bytes()).decode()
 
         mcp.add_tool(authenticated(download_file), name="download_file", title="Open original CMS file",
-                     annotations=READ)
+                     annotations=READ, icons=icons)
     app = mcp.streamable_http_app()
     if unified:
         app.add_middleware(GeminiPreviewInstructions)

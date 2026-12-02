@@ -53,10 +53,30 @@ async def main():
                 assert 'location' not in denial.headers
                 finish.assert_not_called()
 
-            reply = await client.post('/guc', headers={**MCP_HEADERS, 'Authorization': 'Bearer ' + tokens['access_token']},
+            headers = {**MCP_HEADERS, 'Authorization': 'Bearer ' + tokens['access_token']}
+            reply = await client.post('/guc', headers=headers, json={
+                'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {
+                    'protocolVersion': MCP_HEADERS['MCP-Protocol-Version'], 'capabilities': {},
+                    'clientInfo': {'name': 'Smoke test', 'version': '1'},
+                },
+            })
+            server = reply.json()['result']['serverInfo']
+            assert server['name'] == 'GUC: Mail & CMS'
+            logo, = server['icons']
+            home = await client.get(server['websiteUrl'])
+            assert home.status_code == 200 and 'rel="icon" href="/guc-icon.png"' in home.text
+            assert '<title>GUC: Mail &amp; CMS</title>' in home.text
+            favicon = await client.get('/favicon.ico')
+            assert favicon.headers['content-type'] == 'image/x-icon' and favicon.content == Path('favicon.ico').read_bytes()
+            icon = await client.get(logo['src'])
+            assert icon.headers['content-type'] == 'image/png' and icon.content == Path('guc-icon.png').read_bytes()
+
+            reply = await client.post('/guc', headers=headers,
                                       json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
             assert reply.status_code == 200
-            names = {tool['name'] for tool in reply.json()['result']['tools']}
+            tools = reply.json()['result']['tools']
+            assert all(tool['icons'] == [logo] for tool in tools)
+            names = {tool['name'] for tool in tools}
             assert {'search_mail', 'read_mail', 'search_cms', 'read_cms', 'check_quizzes', 'check_course_updates'} <= names
 
             async def check(name='check_quizzes', **arguments):
