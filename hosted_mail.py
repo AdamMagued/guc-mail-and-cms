@@ -116,6 +116,13 @@ class GeminiPreviewInstructions:
             return await self.app(scope, receive, send)
 
         response_start = None
+        request_body = bytearray()
+
+        async def receive_request():
+            message = await receive()
+            if message["type"] == "http.request" and len(request_body) < 8192:
+                request_body.extend(message.get("body", b"")[:8192 - len(request_body)])
+            return message
 
         async def respond(message):
             nonlocal response_start
@@ -135,6 +142,13 @@ class GeminiPreviewInstructions:
                         and isinstance(result.get("instructions"), str)
                     )
                     if is_initialize:
+                        try:
+                            params = json.loads(request_body)["params"]
+                            extensions = params.get("capabilities", {}).get("extensions", {})
+                            advertised = "io.modelcontextprotocol/ui" in extensions
+                        except (ValueError, KeyError, TypeError, AttributeError):
+                            advertised = None
+                        logging.getLogger(__name__).info("Google MCP Apps capability advertised: %s", advertised)
                         result["instructions"] = (
                             "In Gemini, a request to open, pull up, or read a course document here "
                             "means show the original file in the chat preview in this turn. "
@@ -158,7 +172,7 @@ class GeminiPreviewInstructions:
                 response_start = None
             await send(message)
 
-        await self.app(scope, receive, respond)
+        await self.app(scope, receive_request, respond)
 
 
 class ShortResource:
