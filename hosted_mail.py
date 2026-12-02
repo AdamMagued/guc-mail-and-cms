@@ -697,6 +697,7 @@ def make_app(accounts, verifier=None):
                                      title=first['title'], mimeType='application/pdf'),
                         TextContent(type='text', text=json.dumps({
                             'title': first['title'], 'preview_url': preview_url, 'download_url': first['download_url'],
+                            'reader_url': source + '&view=reader',
                             'delivery': 'Original PDF available for native attachment. A successful retrieval alone does not confirm display.',
                         })),
                     ])
