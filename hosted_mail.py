@@ -1,4 +1,5 @@
 """OAuth entry point for a shared GUC Mail connector."""
+import base64
 import asyncio
 import hashlib
 import hmac
@@ -26,7 +27,7 @@ from mcp.server.auth.provider import (
     RefreshToken, RegistrationError, TokenError, construct_redirect_uri,
 )
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
-from mcp.types import CallToolResult, ImageContent, TextContent
+from mcp.types import BlobResourceContents, EmbeddedResource, CallToolResult, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -561,8 +562,9 @@ def make_app(accounts, verifier=None):
         return reply
 
     def download_file(id: str, file_index: int = 0,
-                      additional_files: Annotated[list[StudyFile], Field(max_length=9)] = []) -> CallToolResult:
-        """Show study files in the conversation when the student asks for the files or wants to open the study panel. Include other relevant files in additional_files in the same call. For clients without a panel, share the returned links. Each private link expires in 30 minutes. Larger downloads open CMS and may require sign-in."""
+                      additional_files: Annotated[list[StudyFile], Field(max_length=9)] = [],
+                      attach_pdf: bool = False) -> CallToolResult:
+        """Show study files in the conversation when the student asks for the files or wants to open the study panel. For a native PDF attachment, set attach_pdf=true on the requested PDF to receive original bytes over MCP. Include other relevant files in additional_files in the same call. For clients without a panel, share the returned links. Each private link expires in 30 minutes. Larger downloads open CMS and may require sign-in."""
         first = issue_download(id, file_index)
         files = [first]
         for item in additional_files:
@@ -577,6 +579,21 @@ def make_app(accounts, verifier=None):
         )}
         content = []
         pdf = next((file for file in files if urlsplit(file['original_cms_url']).path.lower().endswith('.pdf')), None)
+        if attach_pdf:
+            _, url = guc_cms.resolve_file(id, file_index)
+            if url and urlsplit(url).path.lower().endswith('.pdf'):
+                try:
+                    with guc_cms.session(guc_cms.credentials()) as client:
+                        raw, _ = guc_cms.read(client, url, limit=2 * 1024 * 1024)
+                    if not raw.startswith(b'%PDF-'):
+                        raise ValueError('Expected PDF')
+                    content.append(EmbeddedResource(type='resource', resource=BlobResourceContents(
+                        uri=f'guc://materials/{id}/{file_index}.pdf', mimeType='application/pdf',
+                        blob=base64.b64encode(raw).decode('ascii'))))
+                    data['native_file_delivery'] = 'Original PDF attached as an MCP resource. If your workspace can import it, share that original file with the student.'
+                except Exception as exc:
+                    logging.getLogger(__name__).warning('PDF attachment unavailable: %s', type(exc).__name__)
+                    data['native_file_delivery'] = 'Original attachment unavailable. Use the study panel or download link.'
         if pdf:
             try:
                 page = guc_cms.read_pages(pdf['id'], pdf['file_index'], 1, 1)
@@ -861,7 +878,8 @@ def make_app(accounts, verifier=None):
     for tool, annotations, name, title in tools:
         mcp.add_tool(authenticated(tool), name=name if unified else tool.__name__, title=title, annotations=annotations,
                      description=(tool.__doc__ or '').replace('download_file', 'show_study_files') if unified else None,
-                     meta={"ui": {"resourceUri": panel_uri}} if tool is download_file else None)
+                     meta={"ui": {"resourceUri": panel_uri}} if tool is download_file else
+                     {"ui": {"visibility": ["model", "app"]}} if cms and tool in (guc_cms.read_pages, guc_cms.fetch) else None)
     if unified:
         # Older clients may still request the original CMS tool name.
         mcp.add_tool(authenticated(download_file), name="download_file", title="Show study files",
