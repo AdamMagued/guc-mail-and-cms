@@ -29,6 +29,8 @@ NS = {
 }
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True)
 DRAFT = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True)
+WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True)
+MAIL_FOLDERS = {"inbox": "Inbox", "sentitems": "Sent Items", "drafts": "Drafts", "deleteditems": "Deleted Items"}
 mailbox_auth: ContextVar[tuple[str, str] | None] = ContextVar("mailbox_auth", default=None)
 mcp = FastMCP("GUC Mail", host="127.0.0.1", port=8431, stateless_http=True, json_response=True)
 
@@ -123,6 +125,8 @@ def request(auth, operation, build, **attrs):
             if transient and attempt + 1 < attempts:
                 time.sleep(0.35)
                 continue
+            if operation in {"MoveItem", "SendItem", "CreateItem"}:
+                raise ExchangeUnavailable("Exchange did not confirm the change. Check the destination folder before retrying.") from None
             raise ExchangeUnavailable("The connector couldn't reach GUC Exchange. Try again in a moment.") from None
         try:
             document = fromstring(response)
@@ -219,14 +223,14 @@ def metadata(item):
 def find_page(auth, folder, query, limit, offset, since=None):
     folder_id, folder_name = folder
     sent_items = folder_id == "sentitems"
-    date_field = "item:DateTimeSent" if sent_items else "item:DateTimeReceived"
+    date_field = {"sentitems": "item:DateTimeSent", "drafts": "item:LastModifiedTime"}.get(folder_id, "item:DateTimeReceived")
 
     def build(node):
         shape = add(node, "m:ItemShape")
         add(shape, "t:BaseShape", "Default")
         properties = add(shape, "t:AdditionalProperties")
         add(properties, "t:FieldURI", FieldURI="item:DateTimeReceived")
-        if sent_items:
+        if date_field != "item:DateTimeReceived":
             add(properties, "t:FieldURI", FieldURI=date_field)
         add(node, "m:IndexedPageItemView", MaxEntriesReturned=str(limit), Offset=str(offset), BasePoint="Beginning")
         if since:
@@ -236,7 +240,7 @@ def find_page(auth, folder, query, limit, offset, since=None):
         order = add(add(node, "m:SortOrder"), "t:FieldOrder", Order="Descending")
         add(order, "t:FieldURI", FieldURI=date_field)
         add(add(node, "m:ParentFolderIds"),
-            "t:DistinguishedFolderId" if folder_id in {"inbox", "sentitems"} else "t:FolderId", Id=folder_id)
+            "t:DistinguishedFolderId" if folder_id in MAIL_FOLDERS else "t:FolderId", Id=folder_id)
         if query:
             add(node, "m:QueryString", query)
 
@@ -249,6 +253,8 @@ def find_page(auth, folder, query, limit, offset, since=None):
         entry["folder"] = folder_name
         if sent_items:
             entry["sent"] = get(item, "t:DateTimeSent")
+        if folder_id == "drafts":
+            entry["modified"] = get(item, "t:LastModifiedTime")
         entries.append(entry)
     if root.get("IncludesLastItemInRange") in {"true", "1"}:
         return entries, None
@@ -365,13 +371,15 @@ def fetch(id: Annotated[str, Field(min_length=1, max_length=2048)]) -> dict[str,
 
 @mcp.tool(annotations=DRAFT)
 def create_draft(
-    to: Annotated[str, Field(max_length=254)],
+    to: Annotated[str, Field(max_length=254)] | Annotated[list[str], Field(min_length=1, max_length=50)],
     subject: Annotated[str, Field(min_length=1, max_length=255)],
     body: Annotated[str, Field(min_length=1, max_length=50_000)],
 ) -> dict[str, str]:
-    """Save an unsent GUC email draft for one recipient. Call only when the user asks to create a draft. A failed or interrupted request may have saved a draft, so check Drafts before retrying."""
-    if not re.fullmatch(r"[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+", to):
-        raise ValueError("Provide one email address without a display name.")
+    """Save an unsent GUC email draft for one or more recipients. Call only when the user asks to create a draft. A failed or interrupted request may have saved a draft, so check Drafts before retrying."""
+    recipients = [to] if isinstance(to, str) else to
+    for address in recipients:
+        if len(address) > 254 or not re.fullmatch(r"[^\s@<>;,\x00-\x1f]+@[^\s@<>;,\x00-\x1f]+\.[^\s@<>;,\x00-\x1f]+", address):
+            raise ValueError("Provide each recipient as an email address without a display name.")
     if any(ord(char) < 32 and char not in "\t\r\n" for char in subject + body):
         raise ValueError("Draft text contains unsupported control characters.")
 
@@ -380,14 +388,93 @@ def create_draft(
         message = add(add(node, "m:Items"), "t:Message")
         add(message, "t:Subject", subject)
         add(message, "t:Body", body, BodyType="Text")
-        mailbox = add(add(message, "t:ToRecipients"), "t:Mailbox")
-        add(mailbox, "t:EmailAddress", to)
+        targets = add(message, "t:ToRecipients")
+        for address in recipients:
+            add(add(targets, "t:Mailbox"), "t:EmailAddress", address)
 
     result = request(credentials(), "CreateItem", build, MessageDisposition="SaveOnly")
     item_id = result.find("m:Items/t:Message/t:ItemId", NS)
     if item_id is None:
         raise ValueError("Exchange did not return a draft ID. Check Drafts before retrying.")
-    return {"id": item_id.attrib["Id"], "status": "saved_to_drafts", "to": to, "subject": subject}
+    return {"id": item_id.attrib["Id"], "status": "saved_to_drafts", "to": ", ".join(recipients), "subject": subject}
+
+
+def list_mail(
+    folder: Literal["inbox", "sent", "drafts", "deleted"] = "inbox",
+    days_back: Annotated[int | None, Field(ge=1, le=3650)] = None,
+    limit: Annotated[int, Field(ge=1, le=100)] = 25,
+    offset: Annotated[int, Field(ge=0)] = 0,
+) -> dict[str, Any]:
+    """List latest mail directly by folder, without keywords. Use sent for messages you sent, drafts for unsent messages, deleted for trash. days_back=14 covers the last two weeks. Continue from next_offset until null for all matching mail."""
+    folder_id = {"sent": "sentitems", "deleted": "deleteditems"}.get(folder, folder)
+    since = None
+    if days_back:
+        since = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows, following = find_page(credentials(), (folder_id, MAIL_FOLDERS[folder_id]), "", limit, offset, since)
+    return {"folder": MAIL_FOLDERS[folder_id], "since": since, "results": rows, "next_offset": following}
+
+
+def draft_reply(
+    id: Annotated[str, Field(min_length=1, max_length=2048)],
+    body: Annotated[str, Field(min_length=1, max_length=50_000)],
+    reply_all: bool = False,
+) -> dict[str, str]:
+    """Save a threaded reply for review in Drafts. Reply to the sender by default; reply_all includes the other recipients when requested."""
+    if any(ord(char) < 32 and char not in "\t\r\n" for char in body):
+        raise ValueError("Reply text contains unsupported control characters.")
+
+    def build(node):
+        add(add(node, "m:SavedItemFolderId"), "t:DistinguishedFolderId", Id="drafts")
+        reply = add(add(node, "m:Items"), "t:ReplyAllToItem" if reply_all else "t:ReplyToItem")
+        add(reply, "t:ReferenceItemId", Id=id)
+        add(reply, "t:NewBodyContent", body, BodyType="Text")
+
+    result = request(credentials(), "CreateItem", build, MessageDisposition="SaveOnly")
+    item_id = result.find("m:Items/t:Message/t:ItemId", NS)
+    if item_id is None or not item_id.get("Id"):
+        raise ValueError("Exchange did not return a reply draft ID. Check Drafts before retrying.")
+    return {"id": item_id.attrib["Id"], "status": "saved_to_drafts"}
+
+
+def send_mail(draft_id: Annotated[str, Field(min_length=1, max_length=2048)]) -> dict[str, str]:
+    """Send the specified saved draft and save a copy in Sent Items when the user requests sending. For new mail, compose with create_draft first. Check Sent Items before retrying an uncertain send."""
+    auth = credentials()
+
+    def inspect(node):
+        shape = add(node, "m:ItemShape")
+        add(shape, "t:BaseShape", "IdOnly")
+        add(add(shape, "t:AdditionalProperties"), "t:FieldURI", FieldURI="item:IsDraft")
+        add(add(node, "m:ItemIds"), "t:ItemId", Id=draft_id)
+
+    draft = request(auth, "GetItem", inspect).find("m:Items/t:Message", NS)
+    if draft is None or get(draft, "t:IsDraft") != "true":
+        raise ValueError("Select an unsent email draft.")
+    identifier = draft.find("t:ItemId", NS)
+    if identifier is None or identifier.get("Id") != draft_id or not identifier.get("ChangeKey"):
+        raise ValueError("Could not verify the current draft version. Read the draft again.")
+
+    def send(node):
+        add(add(node, "m:ItemIds"), "t:ItemId", Id=draft_id, ChangeKey=identifier.attrib["ChangeKey"])
+
+    request(auth, "SendItem", send, SaveItemToFolder="true")
+    return {"status": "sent", "folder": "Sent Items"}
+
+
+def move_mail(id: Annotated[str, Field(min_length=1, max_length=2048)],
+              destination: Literal["deleted", "inbox"]) -> dict[str, str]:
+    """Move one selected message to Deleted Items for recoverable deletion, or back to Inbox to restore. Use only for a user-requested move. The returned ID belongs to the moved message."""
+    folder = "deleteditems" if destination == "deleted" else "inbox"
+
+    def move(node):
+        add(add(node, "m:ToFolderId"), "t:DistinguishedFolderId", Id=folder)
+        add(add(node, "m:ItemIds"), "t:ItemId", Id=id)
+
+    result = request(credentials(), "MoveItem", move)
+    new_id = result.find("m:Items/*/t:ItemId", NS)
+    moved = {"status": "moved", "folder": MAIL_FOLDERS[folder]}
+    if new_id is not None and new_id.get("Id"):
+        moved["id"] = new_id.attrib["Id"]
+    return moved
 
 
 if __name__ == "__main__":

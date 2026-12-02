@@ -25,7 +25,7 @@ CALLBACK = "http://127.0.0.1:49321/callback"
 MCP_HEADERS = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25"}
 
 
-async def sign_in(client, user, password, scope="mail", callback=CALLBACK, resource=None):
+async def sign_in(client, user, password, scope="mail", callback=CALLBACK, resource=None, manage_mail=False):
     registered = await client.post("/register", json={
         "redirect_uris": [callback], "token_endpoint_auth_method": "none",
         "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
@@ -59,7 +59,7 @@ async def sign_in(client, user, password, scope="mail", callback=CALLBACK, resou
     assert form.status_code == 200 and 'name="password" type="password"' in form.text
     denied = await client.post(target, data={"username": user, "password": password}, headers={"Origin": "https://other.example"})
     assert denied.status_code == 403
-    login = await client.post(target, data={"username": user, "password": password}, headers={"Origin": ORIGIN})
+    login = await client.post(target, data={"username": user, "password": password, **({"manage_mail": "yes"} if manage_mail else {})}, headers={"Origin": ORIGIN})
     if "googleusercontent.com" in callback:
         assert login.status_code == 200 and 'http-equiv="refresh"' in login.text
         destination = unescape(re.search(r'<a href="([^"]+)"', login.text)[1])

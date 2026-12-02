@@ -18,6 +18,8 @@
   button { min-height: 3rem; margin-top: .4rem; border: 0; border-radius: 7px 5px 8px 5px / 5px 8px 5px 7px; background: #151514; color: #fff; font: inherit; font-weight: 600; padding: .55rem 1rem; cursor: pointer; }
   button:disabled { cursor: wait; opacity: .7; }
   :focus-visible { outline: 2px solid #151514; outline-offset: 4px; }
+  .permission { display: flex; align-items: baseline; gap: .5rem; margin: .65rem 0; }
+  .permission input { width: auto; min-height: 0; flex: none; }
   .field input:focus { outline: none; }
   .field path + path { opacity: 0; }
   .field:focus-within svg { stroke-width: 2.5; }
@@ -44,6 +46,7 @@
 <span class="field"><svg aria-hidden="true" viewBox="0 0 656 44" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M12 2.2Q164 1.6 328 2.1T644 2.2Q653.8 2.4 654 12V32Q653.6 41.6 644 41.8Q492 42.3 328 41.9T12 41.8Q2.2 41.4 2 32V12Q2.4 2.3 12 2.2Z"/><path vector-effect="non-scaling-stroke" d="M12 2.4Q198 2.8 352 1.9T644 2.4Q654.1 2.7 653.7 12.2L654.2 31.8Q653.4 41.8 644 42Q464 41.5 304 42.1T12 42Q2.5 41.7 1.9 31.8L2.3 12.2Q2.1 2.1 12 2.4Z"/><path vector-effect="non-scaling-stroke" d="M12 1.9Q138 2.4 310 2.0T644 1.9Q653.6 2.1 654.2 11.8L653.8 32.2Q654 41.4 644 41.6Q502 41.9 338 41.5T12 41.6Q1.9 41.9 2.2 32.2L1.8 11.8Q2.5 2.4 12 1.9Z"/></svg><input id="username" name="username" placeholder="e.g. John.doe" maxlength="120" autocomplete="username" autocapitalize="none" spellcheck="false" required></span>
 <label for="password">GUC webmail password</label>
 <span class="field"><svg aria-hidden="true" viewBox="0 0 656 44" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M12 2.2Q164 1.6 328 2.1T644 2.2Q653.8 2.4 654 12V32Q653.6 41.6 644 41.8Q492 42.3 328 41.9T12 41.8Q2.2 41.4 2 32V12Q2.4 2.3 12 2.2Z"/><path vector-effect="non-scaling-stroke" d="M12 2.4Q198 2.8 352 1.9T644 2.4Q654.1 2.7 653.7 12.2L654.2 31.8Q653.4 41.8 644 42Q464 41.5 304 42.1T12 42Q2.5 41.7 1.9 31.8L2.3 12.2Q2.1 2.1 12 2.4Z"/><path vector-effect="non-scaling-stroke" d="M12 1.9Q138 2.4 310 2.0T644 1.9Q653.6 2.1 654.2 11.8L653.8 32.2Q654 41.4 644 41.6Q502 41.9 338 41.5T12 41.6Q1.9 41.9 2.2 32.2L1.8 11.8Q2.5 2.4 12 1.9Z"/></svg><input id="password" name="password" type="password" maxlength="512" autocomplete="current-password" required></span>
+{{MAIL_PERMISSION}}
 <button type="submit">Connect mailbox</button>
 <p id="connection-status" role="status" aria-live="polite"></p>
 </form>

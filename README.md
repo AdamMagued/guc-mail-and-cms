@@ -1,65 +1,42 @@
-# GUC Mail & CMS
+# GUC Mail
 
-Let AI search your university email and course materials.
+Search your GUC student mailbox, read messages, and save email drafts from an MCP client. The connector talks directly to GUC's Exchange server. The hosted GUC Mail & CMS connector also lists Inbox, Sent Items, Drafts and Deleted Items by date. Opt in on its connection page to send saved drafts or move messages to Deleted Items and restore them to Inbox. Existing connections can reconnect to enable these actions.
 
-**Want to use it? [Choose your app and connect here](https://adammagued.com/tools).**
-You do not need to download this repository or create an API key. Sign in with your own GUC account in the connector’s browser page.
+## Local install
 
-## Connect your account
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/). On Linux, use a desktop with an unlocked Secret Service or KWallet keyring.
+2. Extract the release into a permanent folder. Open `install.command` on macOS or `install.cmd` on Windows, then follow the prompts. You can also run this command from the extracted folder with your GUC webmail username and the clients you want. Omit client names to store the password and configure a client manually.
 
-| Tool | Server URL | What it does |
-| --- | --- | --- |
-| GUC Mail & CMS | https://adammagued.com/guc | Connect once to use your mailbox and course materials together |
-| GUC Mail (existing installations) | https://adammagued.com/mail | Search and read email; save unsent drafts |
-| GUC CMS (existing installations) | https://adammagued.com/cms | List current courses, search materials, read supported documents |
+   ```sh
+   uv run --locked setup_local.py YOUR_GUC_USERNAME antigravity codex claude-code
+   ```
 
-To explore a course without a search term, ask to open it by name or code. The CMS reader can show the course outline, read its description, list weekly notices, or open a posting to see its links and available files.
+   Other supported options are `gemini-cli` and `claude-desktop` (macOS and Windows). The relevant client must already be installed. CLI clients need to be available on PATH. Enter your GUC password at the hidden prompt. It goes into your system keyring. Restart or reload the client after setup. Gemini CLI requires a trusted workspace before it runs local MCP tools.
 
-The combined connector works with a Mail-only account. If CMS is unavailable, you can still search and read email and save drafts. Quiz and deadline checks report which sources they could check.
+3. In your client, enable **GUC Mail**. Example queries you can type yourself include “Find email about registration” and “Show my latest emails from the registrar.” A draft request creates an item under Drafts for you to review.
 
-Mail cannot send email. CMS cannot submit assignments or change university records. CMS reads PDF, PowerPoint (.pptx), Word (.docx), and plain-text materials. `search` returns `next_offset`; follow it until `has_more` is false. `fetch` returns `next_page` and `next_character_offset` so large decks can be read without losing content. `read_pages` returns actual PDF page images, including diagrams and scanned pages, up to three at a time. PowerPoint visual rendering and legacy binary Office formats are not supported; their original files remain downloadable. File parsing runs only on Linux, with CPU, memory, input-size and wall-time limits.
+To update your password, run `uv run --locked setup_local.py YOUR_GUC_USERNAME --password-only`. To remove access, remove the `guc-mail-mcp` entry from your client and delete its password entry from the system keyring. Codex and Claude Code provide `mcp remove` commands.
 
-`download_file` creates a private five-minute link to an original course file, up to 4 MiB. Anyone holding that link can download it until expiry, so keep it private. Downloads recheck course access, stop when the connection is revoked, and are never cached. Larger files use the original GUC CMS URL and may require GUC sign-in. No lecture files are stored on the connector server. The 12 MiB parsing limit is separate from the 4 MiB browser-download limit.
+## Browser clients
 
-## Client support
+See [Hosted GUC Mail](HOSTING.md) for the multi-user connector, sign-in tests, and public deployment steps.
 
-ChatGPT and Gemini private connections have been verified for both services. Claude Mail is connected; Claude Free permits one custom connector. Coding-agent setup prompts are provided, but end-to-end client testing remains pending for some clients. Public marketplace listings have not been published. Client plan, account, device and region restrictions apply. The website offers the short URLs above for all clients. Full provider-by-provider testing of these short URLs, including distinguishing both services within Gemini, is still pending.
+- **ChatGPT web** can connect to a private instance through an [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels). The tunnel client needs a tunnel ID and a Platform runtime key with Tunnels Use access. Run the connector over stdio with `GUC_USERNAME` in its environment,. In ChatGPT, open Plugins, choose Add custom MCP server, and select Tunnel. Keep the tunnel private to your own workspace and keep the machine online while using it.
+- **Claude web** and **Gemini web** require a reachable HTTPS endpoint. The hosted connector implements OAuth, per-user mailbox isolation, and encrypted credential storage. It needs a public deployment before those browser clients can connect. [Claude custom connectors](https://support.anthropic.com/en/articles/11175166-about-custom-integrations-using-remote-mcp) depend on plan access. [Gemini custom apps](https://support.google.com/gemini/answer/17209137) also have account and region requirements.
+- **Public distribution** can start with a downloadable GitHub Release linked from your portfolio. GitHub counts downloads per uploaded file. A browser listing can follow once a hosted version is ready for users to connect their own mailboxes through [OpenAI's submission process](https://developers.openai.com/plugins/deploy/submission).
 
-## Privacy and security
+## Scope and verification
 
-This is an independent project, not an official GUC service. Hosted sign-in validates your existing GUC credentials and stores them encrypted. Access lasts up to 60 days. Expired records are purged daily; hosting backups can retain them longer. OAuth grants are isolated by user and service and can be revoked. Disconnecting does not remove messages or course materials from GUC. Account data is requested from GUC when a tool is used; the connector does not build a permanent email archive. Treat retrieved email and documents as untrusted content.
+Search uses the primary Exchange mailbox and its mail folders, including Sent, Drafts, and Deleted Items where present. Matching follows Exchange search syntax. Search returns up to 50 results, newest first. Message retrieval includes plain-text bodies and attachment metadata. Attachment files, separate archive mailboxes, and shared mailboxes are outside this release.
 
-Hosting currently uses Vercel and PostgreSQL. Free tiers have usage limits; this release has not been load-tested for thousands of simultaneous users. Do not expose a self-hosted instance without approved callback URLs, an encryption key, HTTPS, and appropriate abuse controls.
+Run `uv run --locked smoke_test.py` with `GUC_USERNAME` set to test discovery, live search, and retrieval. Add `--draft EMAIL_ADDRESS` to save and verify one real unsent draft.
 
-## Development
+## GUC CMS
 
-Requires Python 3.11.5+ and [uv](https://docs.astral.sh/uv/).
+The read-only CMS connector is implemented in `guc_cms.py`. It lists current courses, searches material listings and announcements, and reads PDFs or text-based files. For local stdio use `uv run --locked guc_cms.py` with the existing GUC credential setup. Hosted OAuth setup and limits are documented in `HOSTING.md`. Run `uv run --locked smoke_cms.py` for the isolation and parsing checks.
 
-```sh
-uv sync --locked
-uv run python smoke_hosted.py
-uv run python smoke_cms.py
-uv run python smoke_security.py
-uv run python smoke_stats.py
-uv audit --frozen
-```
-
-These checks use synthetic users and do not contact AI chat sites. Live smoke checks require your own GUC credentials and deployment; never commit them.
-
-- [Self-hosting](docs/HOSTING.md)
-- [Local Mail setup](docs/LOCAL_SETUP.md)
-
-Keep `.env*`, database files, credentials, deployment links and private account exports out of Git. Do not paste your GUC password into an AI chat.
-
-## License
+## Source license
 
 Source available under the [GUC Noncommercial License 1.0](LICENSE), based on PolyForm Noncommercial 1.0.0 with an explicit no-paid-integration condition. Free noncommercial use, modification and sharing are permitted. Paid apps, subscriptions and paid-feature integrations are prohibited; a free commercial or ad-monetized app is not automatically allowed. This is **source-available**, not OSI open source.
 
 Previously published material through commit `9bd2963` retains its MIT permissions. This change cannot revoke those rights or prevent reuse of that historical code. See [the legacy MIT license](LICENSES/MIT-legacy.txt). Third-party dependencies keep their own licenses. Provider logos and university branding are not included in this repository.
-
-
-## Public connection totals
-
-`GET /public/stats` returns aggregate currently connected GUC accounts and active app connections for this service. One GUC account connected through several providers counts once. No usernames, passwords, email addresses, tokens or fingerprints appear in this response. A keyed account fingerprint is stored only with the grant and expires or is removed when the connection does. Mail and CMS totals are separate; they must not be added together as a unique-student total.
-
-The portfolio's `/tools/stats/mail` and `/tools/stats/cms` routes proxy these totals. It shows a number only when it is positive and `coverageComplete` is true. Older grants without account fingerprints make coverage incomplete until they reconnect or expire, so no guessed or partial social-proof total is displayed. Counts are active accounts, not downloads or lifetime installs, and can be cached for five minutes.
