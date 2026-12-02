@@ -99,7 +99,7 @@ async def main():
                 assert response.status_code == 200
                 return response.json()['result']
             with patch('guc_cms.courses_for', return_value=[course]), patch('guc_cms.read', side_effect=fake_read):
-                result = await call('download_file', {'id':'c12-s3-m4'})
+                result = await call('download_file', {'id':'c12-s3-m4', 'attach_pdf': False})
                 assert not result.get('isError'), result
                 url = result['structuredContent']['download_url']
                 download = await client.get(url)
