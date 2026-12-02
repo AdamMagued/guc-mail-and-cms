@@ -99,7 +99,10 @@ class GeminiPreviewInstructions:
         for tool in tools:
             if tool["name"] in ("download_file", "show_study_files"):
                 tool["description"] = cls.file_description
-                tool.setdefault("_meta", {})["ui"] = {"resourceUri": GEMINI_PDF_VIEWER}
+                metadata = tool.setdefault("_meta", {})
+                metadata["ui"] = {"resourceUri": GEMINI_PDF_VIEWER, "visibility": ["model", "app"]}
+                # Some hosts still discover views using the original flat metadata key.
+                metadata["ui/resourceUri"] = GEMINI_PDF_VIEWER
             elif tool["name"] == "read_cms":
                 tool["description"] += (
                     " Best for course information and questions about document text. "
@@ -960,7 +963,14 @@ def make_app(accounts, verifier=None):
     for tool, annotations, name, title in tools:
         mcp.add_tool(authenticated(tool), name=name if unified else tool.__name__, title=title, annotations=annotations)
     if unified:
-        @mcp.resource(GEMINI_PDF_VIEWER, mime_type="text/html;profile=mcp-app")
+        @mcp.resource(
+            GEMINI_PDF_VIEWER,
+            name="guc_pdf_viewer",
+            title="GUC PDF viewer",
+            description="Read an original CMS PDF in chat and download the full document.",
+            mime_type="text/html;profile=mcp-app",
+            meta={"ui": {"prefersBorder": True, "csp": {"resourceDomains": ["data:"]}}},
+        )
         def gemini_pdf_viewer() -> str:
             return gzip.decompress(Path(__file__).with_name("gemini-pdf.html.gz").read_bytes()).decode()
 
