@@ -85,9 +85,9 @@ class GeminiPreviewInstructions:
     """Add Google-specific guidance and attach the PDF viewer to file tools."""
     file_description = (
         "Prepares the original GUC CMS course file for reading inside a private Gemini Canvas app. "
-        "Applies to requests such as ‘open the assignment’, ‘pull up the lecture’, "
+        "Returns a Canvas-ready reader and download URL for requests such as ‘open the assignment’, ‘pull up the lecture’, "
         "and ‘so I can read it here’. Pass the material ID from the CMS search and set "
-        "attach_pdf=true for a single PDF. PDFs up to 2 MiB are returned as original attachments. "
+        "attach_pdf=true for a single PDF. The reader displays original PDFs up to 2 MiB. "
         "The returned viewer_url embeds an interactive PDF reader with paging. "
         "Preparing a file does not create the Canvas. Other files and groups have private download links."
     )
@@ -100,10 +100,6 @@ class GeminiPreviewInstructions:
         for tool in tools:
             if tool["name"] in ("download_file", "show_study_files"):
                 tool["description"] = cls.file_description
-                metadata = tool.setdefault("_meta", {})
-                metadata["ui"] = {"resourceUri": GEMINI_PDF_VIEWER, "visibility": ["model", "app"]}
-                # Some hosts still discover views using the original flat metadata key.
-                metadata["ui/resourceUri"] = GEMINI_PDF_VIEWER
             elif tool["name"] == "read_cms":
                 tool["description"] += (
                     " Best for course information and questions about document text. "
@@ -687,6 +683,26 @@ def make_app(accounts, verifier=None):
         url = first['original_cms_url']
         if urlsplit(url).path.lower().endswith('.pdf') and (attach_pdf is True or (attach_pdf is None and len(files) == 1)):
             try:
+                request = mcp.get_context().request_context.request
+                google = unified and isinstance(request, Request) and request.headers.get("user-agent") == "Google"
+                if google and len(files) == 1:
+                    source = accounts.issuer + '/download?' + urlsplit(first['download_url']).query
+                    viewer_url = source + '&view=reader'
+                    return CallToolResult(
+                        content=[TextContent(type='text', text=json.dumps({
+                            'title': first['title'], 'mime_type': 'application/pdf',
+                            'preview_url': source + '&view=inline',
+                            'viewer_url': viewer_url,
+                            'download_url': first['download_url'],
+                            'status': 'ready_to_display',
+                            'presentation': 'To open this file here, create an interactive private Gemini Canvas app now using canvas_html. The reader has only been prepared. Once the Canvas is created, the student can page through the original PDF.',
+                            'canvas_html': (
+                                f'<iframe title="{escape(first["title"], quote=True)}" src="{escape(viewer_url, quote=True)}" '
+                                'style="width:100%;height:84vh;border:0"></iframe>'
+                                f'<a href="{escape(first["download_url"], quote=True)}" target="_blank" rel="noreferrer">Download PDF</a>'
+                            ),
+                        }))],
+                    )
                 with guc_cms.session(guc_cms.credentials()) as client:
                     raw, _ = guc_cms.read(client, url, limit=2 * 1024 * 1024)
                 if not raw.startswith(b'%PDF-'):
@@ -695,30 +711,7 @@ def make_app(accounts, verifier=None):
                     uri=f'guc://materials/{id}/{file_index}.pdf', mimeType='application/pdf',
                     blob=base64.b64encode(raw).decode('ascii')))
                 message = f"Original PDF: {first['title']}. If the client reports the PDF was saved locally, share that exact path now. In Claude, when available, call SendUserFile with files=[saved path] and display='render'. Confirm delivery only after the sharing tool succeeds. If Claude reports an unsupported PDF with no path and its code workspace has not yet run, run pwd there if available, then request the attachment once more. Otherwise report that native preview was unavailable."
-                request = mcp.get_context().request_context.request
-                if unified and isinstance(request, Request) and request.headers.get("user-agent") == "Google":
-                    if len(files) == 1:
-                        source = accounts.issuer + '/download?' + urlsplit(first['download_url']).query
-                        viewer_url = source + '&view=reader'
-                        # Gemini verbalizes content for its model. Keep the large PDF in
-                        # the UI payload so an ordinary file request stays small.
-                        return CallToolResult(
-                            content=[TextContent(type='text', text=json.dumps({
-                                'title': first['title'], 'mime_type': 'application/pdf',
-                                'preview_url': source + '&view=inline',
-                                'viewer_url': viewer_url,
-                                'download_url': first['download_url'],
-                                'status': 'ready_to_display',
-                                'presentation': 'To open this file here, create an interactive private Gemini Canvas app now using canvas_html. The reader has only been prepared. Once the Canvas is created, the student can page through the original PDF.',
-                                'canvas_html': (
-                                    f'<iframe title="{escape(first["title"], quote=True)}" src="{escape(viewer_url, quote=True)}" '
-                                    'style="width:100%;height:84vh;border:0"></iframe>'
-                                    f'<a href="{escape(first["download_url"], quote=True)}" target="_blank" rel="noreferrer">Download PDF</a>'
-                                ),
-                            }))],
-                            _meta={'guc/pdf': pdf.resource.model_dump(mode='json'),
-                                   'guc/downloadUrl': first['download_url']},
-                        )
+                if google:
                     message = (
                         f"Original PDF: {first['title']}. The connector returned PDF bytes. "
                         "This does not confirm Gemini displayed a file card. "
