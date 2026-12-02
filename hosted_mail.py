@@ -549,11 +549,12 @@ def make_app(accounts, verifier=None):
             # Google redirects through several origins. Finish the POST with a
             # document before navigating so form-action does not block its chain.
             safe_redirect = escape(redirect, quote=True)
+            head = template.partition("<main>")[0]
+            head = re.sub(r"<title>.*?</title>", "<title>Returning to Google</title>", head)
+            head = head.replace("</head>", f'<meta http-equiv="refresh" content="0;url={safe_redirect}"></head>')
             reply = HTMLResponse(
-                '<!doctype html><meta charset="utf-8">'
-                f'<meta http-equiv="refresh" content="0;url={safe_redirect}">'
-                '<title>GUC connected</title><p>Returning to Google…</p>'
-                f'<a href="{safe_redirect}">Continue to Google</a>',
+                head + '<main><h1>Returning to Google…</h1>'
+                f'<a href="{safe_redirect}">Continue to Google</a></main></body></html>',
                 headers=BROWSER_HEADERS,
             )
         else:
