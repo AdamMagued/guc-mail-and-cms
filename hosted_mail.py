@@ -696,14 +696,16 @@ def make_app(accounts, verifier=None):
                 request = mcp.get_context().request_context.request
                 if unified and isinstance(request, Request) and request.headers.get("user-agent") == "Google":
                     if len(files) == 1:
+                        source = accounts.issuer + '/download?' + urlsplit(first['download_url']).query
                         # Gemini verbalizes content for its model. Keep the large PDF in
                         # the UI payload so an ordinary file request stays small.
                         return CallToolResult(
                             content=[TextContent(type='text', text=json.dumps({
                                 'title': first['title'], 'mime_type': 'application/pdf',
-                                'preview_url': accounts.issuer + '/download?' + urlsplit(first['download_url']).query + '&view=inline',
+                                'preview_url': source + '&view=inline',
+                                'viewer_url': source + '&view=reader',
                                 'download_url': first['download_url'],
-                                'preview': 'Original PDF supplied to the connected app viewer. A private Gemini Canvas can embed preview_url when the viewer is unavailable. Display requires a viewer in this chat.',
+                                'preview': 'For reading here, viewer_url is the interactive reader for the original PDF, suitable for an iframe in a private Canvas app. preview_url opens the native PDF separately. download_url saves it.',
                             }))],
                             _meta={'guc/pdf': pdf.resource.model_dump(mode='json'),
                                    'guc/downloadUrl': first['download_url']},
@@ -781,13 +783,24 @@ def make_app(accounts, verifier=None):
         media_type = mimetypes.guess_type(filename)[0] or 'application/octet-stream'
         headers = {**BROWSER_HEADERS, 'Referrer-Policy': 'no-referrer'}
         disposition = 'attachment'
-        if (unified and req.query_params.get('view') == 'inline' and media_type == 'application/pdf'
+        view = req.query_params.get('view')
+        if (unified and view in ('inline', 'reader') and media_type == 'application/pdf'
                 and data.startswith(b'%PDF-')):
             disposition = 'inline'
             headers['Content-Security-Policy'] = (
                 "default-src 'none'; base-uri 'none'; form-action 'none'; "
                 "frame-ancestors https://gemini.google.com https://*.scf.usercontent.goog https://scf.usercontent.goog"
             )
+            if view == 'reader' and len(data) <= 2 * 1024 * 1024:
+                nonce = secrets.token_urlsafe(18)
+                headers['Content-Security-Policy'] += (
+                    f"; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:"
+                )
+                shell = gzip.decompress(Path(__file__).with_name('gemini-pdf.html.gz').read_bytes())
+                script = b'<script type="module">'
+                document = b'<template id="original-pdf">' + base64.b64encode(data) + b'</template>'
+                return HTMLResponse(shell.replace(script, document + f'<script type="module" nonce="{nonce}">'.encode(), 1),
+                                    headers=headers)
         headers['Content-Disposition'] = f'{disposition}; filename="{fallback}"; filename*=UTF-8\'\'{quote(filename, safe="")}'
         return Response(data, media_type=media_type, headers=headers)
 

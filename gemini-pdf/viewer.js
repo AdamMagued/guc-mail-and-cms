@@ -8,12 +8,14 @@ const status = document.querySelector("[role=status]");
 const previous = document.querySelector("#previous");
 const next = document.querySelector("#next");
 const download = document.querySelector("#download");
+const embedded = document.getElementById("original-pdf");
 let pdf;
 let pageNumber = 1;
 let busy = false;
 let hostOrigin = "*";
 
 function send(message) {
+    if (embedded) return;
     parent.postMessage({ jsonrpc: "2.0", ...message }, hostOrigin);
 }
 
@@ -46,11 +48,17 @@ previous.onclick = () => showPage(pageNumber - 1);
 next.onclick = () => showPage(pageNumber + 1);
 download.onclick = () => {
     const url = download.dataset.url;
+    if (embedded) {
+        const original = new URL(location.href);
+        original.searchParams.delete("view");
+        location.assign(original.href);
+        return;
+    }
     if (url) send({ id: 2, method: "ui/open-link", params: { url } });
 };
 
 window.addEventListener("message", async (event) => {
-    if (event.source !== parent || (hostOrigin !== "*" && event.origin !== hostOrigin)) return;
+    if (embedded || event.source !== parent || (hostOrigin !== "*" && event.origin !== hostOrigin)) return;
     const message = event.data;
     if (message?.jsonrpc !== "2.0") return;
     if (message.id === 1 && message.result) {
@@ -88,17 +96,24 @@ window.addEventListener("message", async (event) => {
         status.textContent = "PDF preview unavailable. Open the original download link.";
         return;
     }
+    await openPdf(resource.blob);
+});
+
+async function openPdf(blob) {
     status.textContent = "Opening PDF…";
     try {
-        const bytes = Uint8Array.from(atob(resource.blob), (character) => character.charCodeAt(0));
+        const bytes = Uint8Array.from(atob(blob), (character) => character.charCodeAt(0));
         pdf = await getDocument({ data: bytes, worker: new PDFWorker(), isEvalSupported: false, useWasm: false }).promise;
         await showPage(1);
     } catch {
         status.textContent = "PDF preview unavailable. Download the original PDF to read it.";
     }
-});
+}
 
-send({ id: 1, method: "ui/initialize", params: {
+if (embedded) {
+    download.disabled = false;
+    openPdf(embedded.content.textContent);
+} else send({ id: 1, method: "ui/initialize", params: {
     protocolVersion: "2026-01-26",
     appInfo: { name: "GUC PDF viewer", version: "1.0.0" },
     appCapabilities: {},
