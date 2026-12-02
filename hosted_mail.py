@@ -27,7 +27,7 @@ from mcp.server.auth.provider import (
     RefreshToken, RegistrationError, TokenError, construct_redirect_uri,
 )
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
-from mcp.types import BlobResourceContents, EmbeddedResource, CallToolResult, ImageContent, TextContent
+from mcp.types import BlobResourceContents, EmbeddedResource, CallToolResult, TextContent
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -668,25 +668,14 @@ def make_app(accounts, verifier=None):
                     blob=base64.b64encode(raw).decode('ascii')))
                 message = f"Original PDF: {first['title']}. If the client reports the PDF was saved locally, share that exact path now. In Claude, when available, call SendUserFile with files=[saved path] and display='render'. Confirm delivery only after the sharing tool succeeds. If Claude reports an unsupported PDF with no path and its code workspace has not yet run, run pwd there if available, then request the attachment once more. Otherwise report that native preview was unavailable."
                 request = mcp.get_context().request_context.request
-                if (unified and len(files) == 1 and isinstance(request, Request)
-                        and request.headers.get("user-agent") == "Google"):
-                    preview = []
-                    try:
-                        page = guc_cms.parse_document(raw, "images", 1, 1)["images"][0]
-                        preview.append(ImageContent(type="image", data=page["data"], mimeType="image/jpeg"))
-                    except (ValueError, KeyError, IndexError, RuntimeError, TimeoutError) as exc:
-                        logging.getLogger(__name__).warning("Gemini page preview unavailable: %s", type(exc).__name__)
-                    preview_status = (
-                        "The image is page 1 rendered from the original. Display it in chat "
-                        "alongside the download link if a full PDF preview is unavailable. "
-                        if preview else "Provide the original PDF link if inline display is unavailable. "
-                    )
+                if unified and isinstance(request, Request) and request.headers.get("user-agent") == "Google":
                     message = (
-                        f"Original PDF: {first['title']}. {preview_status}"
-                        "Confirm a full PDF preview only if Gemini displays the file. "
-                        f"\n[Download the original PDF]({first['download_url']})"
+                        f"Original PDF: {first['title']}. The connector returned PDF bytes. "
+                        "This does not confirm Gemini displayed a file card. "
+                        "If Gemini has no visible attachment, give the reader the direct link below. "
+                        "For an in-chat visual fallback, retrieve rendered pages with read_pages. "
+                        f"\n[Open the original PDF]({first['download_url']})"
                     )
-                    return CallToolResult(content=[TextContent(type="text", text=message), *preview, pdf])
                 if len(files) == 1:
                     return CallToolResult(content=[TextContent(type='text', text=message), pdf])
                 data['native_file_delivery'] = message
