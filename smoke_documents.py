@@ -74,6 +74,45 @@ def documents():
     print('PASS: PDF page ranges, PDF visual rendering, PPTX presentation order and lossless text continuation.')
 
 
+async def native_pdf_delivery():
+    original = pdf()
+    endpoint = ORIGIN + '/guc'
+    with TemporaryDirectory() as directory:
+        accounts = Accounts(Path(directory) / 'oauth.sqlite', Fernet.generate_key(), ORIGIN, (), True,
+                            service='guc', resource_alias=endpoint)
+        app = make_app(accounts, verifier=lambda _auth: None)
+        async with app.router.lifespan_context(app), httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=ORIGIN,
+        ) as client:
+            _, token = await sign_in(client, 'synthetic', 'secret', scope='guc', resource=endpoint)
+            call = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {
+                'name': 'download_file', 'arguments': {'id': 'c12-s3-m4', 'attach_pdf': True},
+            }}
+            with patch('guc_cms.resolve_file', return_value=({'title': 'Assignment'}, 'https://cms.guc.edu.eg/assignment.pdf')), \
+                 patch('guc_cms.read', return_value=(original, 'application/pdf')):
+                for provider in ('Google', 'Claude', 'ChatGPT'):
+                    response = await client.post(endpoint, json=call, headers={
+                        **MCP_HEADERS, 'Authorization': 'Bearer ' + token['access_token'], 'User-Agent': provider,
+                    })
+                    response.raise_for_status()
+                    result = response.json()['result']
+                    assert not result.get('isError')
+                    text, embedded_pdf = result['content']
+                    assert text['type'] == 'text' and 'canvas_html' not in text['text']
+                    assert embedded_pdf['type'] == 'resource'
+                    resource = embedded_pdf['resource']
+                    assert resource['mimeType'] == 'application/pdf'
+                    assert base64.b64decode(resource['blob'], validate=True) == original
+                    if provider == 'Google':
+                        assert resource['uri'].startswith(ORIGIN + '/download?')
+                        preview = await client.get(resource['uri'])
+                        assert preview.content == original
+                        assert preview.headers['content-disposition'].startswith('inline;')
+                    else:
+                        assert resource['uri'] == 'guc://materials/c12-s3-m4/0.pdf'
+    print('PASS: Gemini HTTPS PDF and Claude/ChatGPT resources return the original bytes.')
+
+
 async def main():
     template = Path('connect.html').read_text()
     script = re.search(r'<script>(.*?)</script>', template, re.S)[1]
@@ -120,6 +159,7 @@ async def main():
                 await client.post('/revoke', data={'client_id':client_id,'client_secret':'','token':token['refresh_token']})
                 assert (await client.get(url)).status_code == 404
     print('PASS: authenticated file-link creation, original PDF downloads, course access checks and link revocation.')
+    await native_pdf_delivery()
 
 
 if __name__ == '__main__':
