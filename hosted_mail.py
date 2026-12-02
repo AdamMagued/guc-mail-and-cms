@@ -79,6 +79,55 @@ class AuthorizationIssuer:
         await self.app(scope, receive, identified)
 
 
+class GeminiPreviewInstructions:
+    """Add Google-specific guidance to the stateless JSON initialize response."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if (scope.get("type") != "http" or scope.get("method") != "POST"
+                or scope.get("path") != "/mcp"
+                or dict(scope["headers"]).get(b"user-agent") != b"Google"):
+            return await self.app(scope, receive, send)
+
+        response_start = None
+
+        async def respond(message):
+            nonlocal response_start
+            if message["type"] == "http.response.start" and message["status"] == 200:
+                if dict(message["headers"]).get(b"content-type") == b"application/json":
+                    response_start = message
+                    return
+            if response_start is not None:
+                body = message.get("body", b"")
+                # The SDK sends JSON responses in a single ASGI body message.
+                if not message.get("more_body") and b'"protocolVersion"' in body and b'"serverInfo"' in body:
+                    payload = json.loads(body)
+                    result = payload.get("result")
+                    if isinstance(result, dict) and isinstance(result.get("instructions"), str):
+                        result["instructions"] = (
+                            "In Gemini, a request to open, pull up, or read a course document here "
+                            "means show the original file in the chat preview in this turn. "
+                            "Find the material in GUC CMS and use download_file with attach_pdf=true "
+                            "for one PDF. Use Gemini's in-chat file display when available. "
+                            "If the original file cannot be displayed, provide its download link or "
+                            "render the requested pages. Describe which option was actually used. "
+                            "An editable reconstruction or summary does not display the original PDF. "
+                            + result["instructions"]
+                        )
+                        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+                        headers = [(name, value) for name, value in response_start["headers"]
+                                   if name != b"content-length"]
+                        headers.append((b"content-length", str(len(body)).encode()))
+                        response_start = {**response_start, "headers": headers}
+                        message = {**message, "body": body}
+                await send(response_start)
+                response_start = None
+            await send(message)
+
+        await self.app(scope, receive, respond)
+
+
 class ShortResource:
     """Serve one configured public alias without changing existing OAuth grants."""
     def __init__(self, app, alias, issuer):
@@ -869,6 +918,8 @@ def make_app(accounts, verifier=None):
         mcp.add_tool(authenticated(download_file), name="download_file", title="Open original CMS file",
                      annotations=READ)
     app = mcp.streamable_http_app()
+    if unified:
+        app.add_middleware(GeminiPreviewInstructions)
     settings = mcp.settings.auth
     metadata = build_metadata(settings.issuer_url, None, settings.client_registration_options, settings.revocation_options)
     document = metadata.model_dump(mode="json", exclude_none=True)
